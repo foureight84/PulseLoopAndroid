@@ -19,16 +19,24 @@ class YCBTHistoryTransfer(
             }
         }
     },
+    private val commitHistory: ((Boolean) -> Unit) -> Unit = { onCommitted ->
+        val id = RingHistoryCommit.register(completion = onCommitted)
+        PulseEventBus.publishBlocking(PulseEvent.HistoryCommitBarrier(id))
+    },
 ) {
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
     private enum class State {
-        IDLE, REQUEST_SENT, RECEIVING
+        IDLE, REQUEST_SENT, RECEIVING, AWAITING_COMMIT, DELETING
     }
 
     private var state = State.IDLE
     private var currentType: YCBTHistoryType? = null
+    private var deletingType: YCBTHistoryType? = null
     private var queue: MutableList<YCBTHistoryType> = mutableListOf()
+    private var pendingDeletes: MutableList<YCBTHistoryType> = mutableListOf()
+    private var capabilityBitmapReceived = false
+    private var generation = 0L
     private var buffer: ByteArray = ByteArray(0)
     private var retriedCurrentType = false
     private var unsupported: MutableSet<Int> = mutableSetOf()
@@ -62,6 +70,12 @@ class YCBTHistoryTransfer(
     private fun isWorthAsking(type: YCBTHistoryType): Boolean =
         type.queryKey !in unsupported && type.queryKey !in silent
 
+    /** Mark that the ring's 02 01 capability bitmap has arrived on this connection. */
+    @Synchronized
+    fun noteCapabilityBitmap() {
+        capabilityBitmapReceived = true
+    }
+
     /** Add newly discovered capability-gated types without disturbing an active block. */
     @Synchronized
     fun append(types: List<YCBTHistoryType>) {
@@ -69,6 +83,8 @@ class YCBTHistoryTransfer(
             isWorthAsking(type) && type != currentType && type !in queue
         }
         if (additions.isEmpty()) return
+        // Re-queued types lose any pending erase because only the re-run can earn it back.
+        pendingDeletes.removeAll(additions)
         if (state == State.IDLE) {
             emitFinishedOnComplete = true
             queue = additions.toMutableList()
@@ -83,8 +99,12 @@ class YCBTHistoryTransfer(
         cancelWatchdog()
         state = State.IDLE
         currentType = null
+        deletingType = null
         queue.clear()
+        pendingDeletes.clear()
         silent.clear()
+        capabilityBitmapReceived = false
+        generation++
         currentTypeAnswered = false
         buffer = ByteArray(0)
         emitFinishedOnComplete = true
@@ -97,15 +117,75 @@ class YCBTHistoryTransfer(
         retriedCurrentType = false
         currentTypeAnswered = false
         if (queue.isEmpty()) {
-            state = State.IDLE
-            currentType = null
-            val shouldEmit = emitFinishedOnComplete
-            emitFinishedOnComplete = true
-            return if (shouldEmit) listOf(RingDecodedEvent.HistorySyncFinished) else emptyList()
+            return beginErasePhase()
         }
         val next = queue.removeAt(0)
         sendQuery(next)
         return emptyList()
+    }
+
+    private fun beginErasePhase(): List<RingDecodedEvent> {
+        val eligible = pendingDeletes.filter { it.deleteKey != null }
+        pendingDeletes.clear()
+        if (eligible.isEmpty() || !capabilityBitmapReceived) {
+            return finishWalk()
+        }
+        state = State.AWAITING_COMMIT
+        currentType = null
+        val gen = generation
+        val toDelete = eligible.toMutableList()
+        // Defer publishing the commit barrier until after handle() returns so the caller publishes
+        // the final type's decoded events onto PulseEventBus *ahead* of HistoryCommitBarrier.
+        scope.launch {
+            delay(25)
+            val stillWaiting = synchronized(this@YCBTHistoryTransfer) {
+                generation == gen && state == State.AWAITING_COMMIT
+            }
+            if (!stillWaiting) return@launch
+            commitHistory { committed ->
+                val events = synchronized(this@YCBTHistoryTransfer) {
+                    if (generation != gen || state != State.AWAITING_COMMIT) return@commitHistory
+                    if (!committed) {
+                        finishWalk()
+                    } else {
+                        pendingDeletes.addAll(toDelete)
+                        advanceDelete()
+                    }
+                }
+                if (events.isNotEmpty()) publishOutOfBand(events)
+            }
+        }
+        return emptyList()
+    }
+
+    private fun advanceDelete(): List<RingDecodedEvent> {
+        cancelWatchdog()
+        if (pendingDeletes.isEmpty()) {
+            deletingType = null
+            if (queue.isNotEmpty()) {
+                val next = queue.removeAt(0)
+                sendQuery(next)
+                return emptyList()
+            }
+            return finishWalk()
+        }
+        val next = pendingDeletes.removeAt(0)
+        val cmd = YCBTHealthCommand.historyDelete(next) ?: return advanceDelete()
+        state = State.DELETING
+        deletingType = next
+        typeDeadline = System.currentTimeMillis() + (inactivitySeconds * 1000).toLong()
+        writer?.enqueue(cmd)
+        armDeleteWatchdog(next)
+        return emptyList()
+    }
+
+    private fun finishWalk(): List<RingDecodedEvent> {
+        state = State.IDLE
+        currentType = null
+        deletingType = null
+        val shouldEmit = emitFinishedOnComplete
+        emitFinishedOnComplete = true
+        return if (shouldEmit) listOf(RingDecodedEvent.HistorySyncFinished) else emptyList()
     }
 
     private fun sendQuery(type: YCBTHistoryType) {
@@ -119,7 +199,14 @@ class YCBTHistoryTransfer(
     /** Feed every validated Health-group (type == 0x05) frame here. */
     @Synchronized
     fun handle(cmd: Int, payload: ByteArray): List<RingDecodedEvent> {
-        if (state == State.IDLE) return emptyList()
+        if (state == State.IDLE || state == State.AWAITING_COMMIT) return emptyList()
+        if (state == State.DELETING) {
+            val target = deletingType ?: return emptyList()
+            if (cmd == target.deleteKey) {
+                return advanceDelete()
+            }
+            return emptyList()
+        }
         val type = currentType ?: return emptyList()
 
         YCBTFrameError.detect(payload)?.let { error ->
@@ -188,7 +275,11 @@ class YCBTHistoryTransfer(
         writer?.enqueue(YCBTHealthCommand.historyBlockAck(status = if (matches) YCBTHealth.ACK_ACCEPTED else YCBTHealth.ACK_CRC_FAILURE))
 
         if (!matches) return retryOrSkip(type)
-        return YCBTHealthRecords.decode(buffer, type) + advance()
+        val decoded = YCBTHealthRecords.decode(buffer, type)
+        if (decoded.isNotEmpty() && type.deleteKey != null && type !in pendingDeletes) {
+            pendingDeletes.add(type)
+        }
+        return decoded + advance()
     }
 
     private fun retryOrSkip(type: YCBTHistoryType): List<RingDecodedEvent> {
@@ -200,6 +291,20 @@ class YCBTHistoryTransfer(
     }
 
     // MARK: Stall watchdog (safety net)
+
+    private fun armDeleteWatchdog(type: YCBTHistoryType) {
+        watchdogJob?.cancel()
+        val gen = generation
+        val delayMs = (inactivitySeconds * 1000).toLong().coerceAtLeast(1L)
+        watchdogJob = scope.launch {
+            delay(delayMs)
+            val events = synchronized(this@YCBTHistoryTransfer) {
+                if (generation != gen || state != State.DELETING || deletingType != type) return@launch
+                advanceDelete()
+            }
+            if (events.isNotEmpty()) publishOutOfBand(events)
+        }
+    }
 
     private fun armWatchdog(type: YCBTHistoryType) {
         watchdogJob?.cancel()

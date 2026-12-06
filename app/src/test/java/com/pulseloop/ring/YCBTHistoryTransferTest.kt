@@ -562,4 +562,85 @@ class YCBTHistoryTransferTest {
         assertEquals(1, writer.sent.size)
         assertEquals(YCBTHistoryType.SPO2.queryKey, writer.sent[0][1].toInt() and 0xFF)
     }
+
+    @Test
+    fun `crc accepted non-empty transfer erases only after bitmap and true commit`() = runBlocking {
+        val writer = FakeWriter()
+        val outOfBand = mutableListOf<RingDecodedEvent>()
+        val commitReady = kotlinx.coroutines.CompletableDeferred<(Boolean) -> Unit>()
+        val transfer = YCBTHistoryTransfer(
+            writer = writer,
+            onOutOfBandEvents = { outOfBand += it },
+            commitHistory = { cb -> commitReady.complete(cb) },
+        )
+        transfer.noteCapabilityBitmap()
+        transfer.start(listOf(YCBTHistoryType.HEART))
+
+        // Valid 6-byte HR record (ts > 0, hr = 72)
+        val record = byteArrayOf(0x10, 0x20, 0x30, 0x40, 0x00, 72)
+        transfer.handle(YCBTHistoryType.HEART.queryKey, header(records = 1, packets = 1, bytes = 6))
+        transfer.handle(YCBTHistoryType.HEART.ackKey, record)
+        transfer.handle(YCBTHealth.TERMINAL_BLOCK, terminal(packets = 1, buffer = record))
+
+        val pendingCommit = commitReady.await()
+        assertTrue(writer.sent.none { it.size >= 2 && it[1].toInt() and 0xFF == YCBTHistoryType.HEART.deleteKey })
+        assertTrue(outOfBand.none { it is RingDecodedEvent.HistorySyncFinished })
+
+        // Commit succeeds -> erase command 05 42 02 is sent.
+        pendingCommit.invoke(true)
+        val deleteCmd = writer.sent.lastOrNull()
+        assertNotNull(deleteCmd)
+        assertEquals(0x05, deleteCmd!![0].toInt() and 0xFF)
+        assertEquals(YCBTHistoryType.HEART.deleteKey, deleteCmd[1].toInt() and 0xFF)
+        assertEquals(0x02, deleteCmd[2].toInt() and 0xFF)
+
+        // Ring ACKs delete -> HistorySyncFinished returned by handle().
+        val finished = transfer.handle(YCBTHistoryType.HEART.deleteKey!!, byteArrayOf(0x00))
+        assertFalse(transfer.isActive)
+        assertTrue(finished.any { it is RingDecodedEvent.HistorySyncFinished })
+    }
+
+    @Test
+    fun `failed commit never sends delete`() = runBlocking {
+        val writer = FakeWriter()
+        val commitReady = kotlinx.coroutines.CompletableDeferred<(Boolean) -> Unit>()
+        val transfer = YCBTHistoryTransfer(
+            writer = writer,
+            onOutOfBandEvents = {},
+            commitHistory = { cb -> commitReady.complete(cb) },
+        )
+        transfer.noteCapabilityBitmap()
+        transfer.start(listOf(YCBTHistoryType.HEART))
+
+        val record = byteArrayOf(0x10, 0x20, 0x30, 0x40, 0x00, 72)
+        transfer.handle(YCBTHistoryType.HEART.queryKey, header(records = 1, packets = 1, bytes = 6))
+        transfer.handle(YCBTHistoryType.HEART.ackKey, record)
+        transfer.handle(YCBTHealth.TERMINAL_BLOCK, terminal(packets = 1, buffer = record))
+
+        commitReady.await().invoke(false)
+        assertFalse(transfer.isActive)
+        assertTrue(writer.sent.none { it.size >= 2 && it[1].toInt() and 0xFF == YCBTHistoryType.HEART.deleteKey })
+    }
+
+    @Test
+    fun `missing capability bitmap prevents delete`() = runBlocking {
+        val writer = FakeWriter()
+        var commitCalled = false
+        val transfer = YCBTHistoryTransfer(
+            writer = writer,
+            onOutOfBandEvents = {},
+            commitHistory = { commitCalled = true },
+        )
+        transfer.start(listOf(YCBTHistoryType.HEART))
+
+        val record = byteArrayOf(0x10, 0x20, 0x30, 0x40, 0x00, 72)
+        transfer.handle(YCBTHistoryType.HEART.queryKey, header(records = 1, packets = 1, bytes = 6))
+        transfer.handle(YCBTHistoryType.HEART.ackKey, record)
+        transfer.handle(YCBTHealth.TERMINAL_BLOCK, terminal(packets = 1, buffer = record))
+
+        delay(60)
+        assertFalse(commitCalled)
+        assertFalse(transfer.isActive)
+        assertTrue(writer.sent.none { it.size >= 2 && it[1].toInt() and 0xFF == YCBTHistoryType.HEART.deleteKey })
+    }
 }

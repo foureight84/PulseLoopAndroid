@@ -74,7 +74,13 @@ class EventPersistenceSubscriber(
         try {
             persistUnsafe(event)
             if (isDataEvent(event)) onDataPersisted?.invoke()
+            if (event is PulseEvent.HistoryCommitBarrier) {
+                com.pulseloop.ring.RingHistoryCommit.resolve(event.id, committed = true)
+            }
         } catch (e: Exception) {
+            if (event is PulseEvent.HistoryCommitBarrier) {
+                com.pulseloop.ring.RingHistoryCommit.resolve(event.id, committed = false)
+            }
             // Swallow individual persistence failures so one bad event
             // (malformed ring packet, DB constraint, etc.) never crashes the app.
             android.util.Log.e("EventPersistence", "Failed to persist event", e)
@@ -205,6 +211,7 @@ class EventPersistenceSubscriber(
             // A start/end verdict for one spot measurement (issue #59) — a control signal for the
             // coordinator's poll loop, carrying no value of its own. Nothing to store.
             is PulseEvent.MeasurementComplete -> Unit
+            is PulseEvent.HistoryCommitBarrier -> Unit
             is PulseEvent.DeviceStateChanged -> {
                 // #142: the clock-stall warning belongs to a YCBT ring; another family can't have it.
                 val family = event.deviceType
