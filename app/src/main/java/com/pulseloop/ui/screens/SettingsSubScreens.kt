@@ -2284,11 +2284,34 @@ fun PrivacyDataSettingsScreen(
 
     // Data export/import state.
     var exportInProgress by remember { mutableStateOf(false) }
+    var showExportChooser by remember { mutableStateOf(false) }
+    var showExportSuccess by remember { mutableStateOf(false) }
     var importInProgress by remember { mutableStateOf(false) }
     var showImportConfirm by remember { mutableStateOf(false) }
     var pendingImportUri by remember { mutableStateOf<Uri?>(null) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var showImportSuccess by remember { mutableStateOf(false) }
+
+    val saveExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null && !exportInProgress) {
+            exportInProgress = true
+            scope.launch {
+                try {
+                    val db = PulseLoopDatabase.getInstance(context)
+                    com.pulseloop.data.DataArchiveService.exportToUri(context, db, uri)
+                    showExportSuccess = true
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    statusMessage = context.getString(R.string.privacy_export_failed)
+                } finally {
+                    exportInProgress = false
+                }
+            }
+        }
+    }
 
     val filePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -2357,26 +2380,7 @@ fun PrivacyDataSettingsScreen(
                 Spacer(Modifier.height(12.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
-                        onClick = {
-                            exportInProgress = true
-                            scope.launch {
-                                try {
-                                    val db = PulseLoopDatabase.getInstance(context)
-                                    val uri = com.pulseloop.data.DataArchiveService.exportToFile(context, db)
-                                    if (uri != null) {
-                                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                            type = "application/json"
-                                            putExtra(Intent.EXTRA_STREAM, uri)
-                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                        }
-                                        context.startActivity(Intent.createChooser(shareIntent, context.getString(R.string.privacy_export_chooser)))
-                                    }
-                                } catch (_: Exception) {
-                                    statusMessage = context.getString(R.string.privacy_export_failed)
-                                }
-                                exportInProgress = false
-                            }
-                        },
+                        onClick = { showExportChooser = true },
                         modifier = Modifier.weight(1f),
                         enabled = !exportInProgress,
                     ) {
@@ -2529,6 +2533,72 @@ fun PrivacyDataSettingsScreen(
                 },
             )
         }
+
+        showExportSuccess -> AlertDialog(
+            onDismissRequest = { showExportSuccess = false },
+            title = { Text(stringResource(R.string.privacy_export_done)) },
+            text = { Text(stringResource(R.string.privacy_export_saved)) },
+            confirmButton = {
+                TextButton(onClick = { showExportSuccess = false }) { Text(stringResource(R.string.action_ok)) }
+            },
+        )
+
+        showExportChooser -> AlertDialog(
+            onDismissRequest = { showExportChooser = false },
+            title = { Text(stringResource(R.string.privacy_export_all)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.privacy_export_choose_dest))
+                    Spacer(Modifier.height(4.dp))
+                    Button(
+                        onClick = {
+                            if (exportInProgress) return@Button
+                            showExportChooser = false
+                            try {
+                                saveExportLauncher.launch(com.pulseloop.data.DataArchiveService.suggestedExportFilename())
+                            } catch (_: android.content.ActivityNotFoundException) {
+                                statusMessage = context.getString(R.string.privacy_export_failed)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(stringResource(R.string.privacy_export_save_to_device)) }
+                    OutlinedButton(
+                        onClick = {
+                            if (exportInProgress) return@OutlinedButton
+                            showExportChooser = false
+                            exportInProgress = true
+                            scope.launch {
+                                try {
+                                    val db = PulseLoopDatabase.getInstance(context)
+                                    val uri = com.pulseloop.data.DataArchiveService.exportToFile(context, db)
+                                    if (uri != null) {
+                                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "application/json"
+                                            putExtra(Intent.EXTRA_STREAM, uri)
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        context.startActivity(Intent.createChooser(shareIntent, context.getString(R.string.privacy_export_chooser)))
+                                    }
+                                } catch (e: kotlinx.coroutines.CancellationException) {
+                                    throw e
+                                } catch (_: Exception) {
+                                    statusMessage = context.getString(R.string.privacy_export_failed)
+                                } finally {
+                                    exportInProgress = false
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(stringResource(R.string.privacy_export_share)) }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showExportChooser = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
 
         showImportSuccess -> AlertDialog(
             onDismissRequest = { showImportSuccess = false },

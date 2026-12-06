@@ -259,6 +259,7 @@ class SleepViewModel(
         val rangeSummary: CoachSummaryEntity? = null,
         // Prompt to extend the night's final record to Bedtime's end when morning steps are absent (#148).
         val tailSuggestion: com.pulseloop.service.SleepTailSuggestion? = null,
+        val bedtimeEndBySession: Map<String, Long> = emptyMap(),
     )
 
     private val _state = MutableStateFlow(SleepState())
@@ -391,8 +392,23 @@ class SleepViewModel(
             db.coachSummaryDao().latest(CoachSummaryKind.sleepRange(range).rawValue)
         } catch (_: Exception) { null }
 
+        val windowsForDay = if (range == SleepRangeKey.DAY && daySessions.isNotEmpty()) bedtimeWindows() else null
+        val bedtimeEndBySession = if (windowsForDay.isNullOrEmpty()) {
+            emptyMap()
+        } else {
+            daySessions
+                .filterNot { DemoDataPolicy.isDemo(it.sourceRaw) }
+                .mapNotNull { s ->
+                    val lastRun = com.pulseloop.service.sleepRecordRuns(dayBlocks[s.id].orEmpty()).lastOrNull()
+                        ?: return@mapNotNull null
+                    val endAt = com.pulseloop.service.bedtimeEndForRecord(lastRun.measuredEndAt, s.startAt, windowsForDay)
+                        ?: return@mapNotNull null
+                    s.id to endAt
+                }
+                .toMap()
+        }
         val tailSuggestion = if (range == SleepRangeKey.DAY && daySessions.isNotEmpty()) {
-            val windows = bedtimeWindows()
+            val windows = windowsForDay
             if (windows.isNullOrEmpty()) {
                 null
             } else {
@@ -482,6 +498,7 @@ class SleepViewModel(
                 daySummary = daySummary,
                 rangeSummary = rangeSummary,
                 tailSuggestion = activeTail,
+                bedtimeEndBySession = bedtimeEndBySession,
             )
         }
     }
@@ -524,7 +541,15 @@ class SleepViewModel(
         newEndAt: Long,
     ): Boolean =
         try {
-            val updated = com.pulseloop.data.SleepRecordDeletion.edit(db, sessionId, recordStartAt, newStartAt, newEndAt, gapBridge())
+            val updated = com.pulseloop.data.SleepRecordDeletion.edit(
+                db = db,
+                sessionId = sessionId,
+                recordStartAt = recordStartAt,
+                newStartAt = newStartAt,
+                newEndAt = newEndAt,
+                bridge = gapBridge(),
+                bedtimeWindows = bedtimeWindows(),
+            )
             if (updated) scheduleRebuild(_state.value.range).join()
             updated
         } catch (_: Exception) { false }

@@ -102,6 +102,7 @@ object SleepRecordDeletion {
         newStartAt: Long,
         newEndAt: Long,
         bridge: SleepGapBridge = SleepGapBridge.NONE,
+        bedtimeWindows: List<com.pulseloop.settings.ZenWindow>? = null,
     ): Boolean = db.withTransaction {
         if (newStartAt >= newEndAt) return@withTransaction false
         val session = db.sleepSessionDao().byId(sessionId) ?: return@withTransaction false
@@ -120,7 +121,7 @@ object SleepRecordDeletion {
         val targetRecordStart = targets.first().recordStartAt.let { if (it > 0L) it else targets.first().startAt }
         val day = session.date
 
-        val (start, end) = clampEdit(db, session, blocks, targets, newStartAt, newEndAt)
+        val (start, end) = clampEdit(db, session, blocks, targets, newStartAt, newEndAt, bedtimeWindows)
         val edited = com.pulseloop.service.editedRecordBlocks(targets, targetRecordStart, start, end)
             ?: return@withTransaction false
 
@@ -143,16 +144,22 @@ object SleepRecordDeletion {
         targets: List<SleepStageBlockEntity>,
         newStartAt: Long,
         newEndAt: Long,
+        bedtimeWindows: List<com.pulseloop.settings.ZenWindow>? = null,
     ): Pair<Long, Long> {
         val runs = com.pulseloop.service.sleepRecordRuns(blocks)
         val first = targets.minOf { it.startAt }
         val index = runs.indexOfFirst { run -> run.blocks.any { it.startAt == first } }
         val run = runs.getOrNull(index) ?: com.pulseloop.service.sleepRecordRuns(targets).first()
+        val nextRun = runs.getOrNull(index + 1).takeIf { index >= 0 }
+        val bedtimeEndAt = if (nextRun == null && !DemoDataPolicy.isDemo(session.sourceRaw)) {
+            com.pulseloop.service.bedtimeEndForRecord(run.measuredEndAt, session.startAt, bedtimeWindows)
+        } else null
         val limits = com.pulseloop.service.recordEditLimits(
             run = run,
             previous = runs.getOrNull(index - 1).takeIf { index > 0 },
-            next = runs.getOrNull(index + 1).takeIf { index >= 0 },
+            next = nextRun,
             wakingDay = session.date,
+            bedtimeEndAt = bedtimeEndAt,
         )
         val start = newStartAt.coerceAtLeast(limits.earliestStart)
         val end = newEndAt.coerceAtMost(limits.latestEnd)

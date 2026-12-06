@@ -185,6 +185,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.dayItems(
             blocks = state.dayBlocks[sessions[0].id] ?: emptyList(),
             viewModel = viewModel,
             tailSuggestion = state.tailSuggestion,
+            bedtimeEndAt = state.bedtimeEndBySession[sessions[0].id],
             onExtendTail = onExtendTail,
         )
         // Multiple sessions (night + naps): horizontal paged carousel with dot indicators.
@@ -194,6 +195,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.dayItems(
                 blocksBySession = state.dayBlocks,
                 viewModel = viewModel,
                 tailSuggestion = state.tailSuggestion,
+                bedtimeEndBySession = state.bedtimeEndBySession,
                 onExtendTail = onExtendTail,
             )
         }
@@ -218,6 +220,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.sessionPageItems(
     blocks: List<SleepStageBlockEntity>,
     viewModel: SleepViewModel? = null,
     tailSuggestion: com.pulseloop.service.SleepTailSuggestion? = null,
+    bedtimeEndAt: Long? = null,
     onExtendTail: (com.pulseloop.service.SleepTailSuggestion) -> Unit = {},
 ) {
     item { SessionHero(session, blocks) }
@@ -245,7 +248,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.sessionPageItems(
     // sleep (issues #106, #103). The guard is on the `item` rather than inside it: an item that
     // emits nothing still takes its share of the list's 16 dp spacing.
     val runs = com.pulseloop.service.sleepRecordRuns(blocks)
-    if (runs.isNotEmpty()) item { SleepRecordsCard(session, runs, viewModel) }
+    if (runs.isNotEmpty()) item { SleepRecordsCard(session, runs, viewModel, bedtimeEndAt) }
     item {
         val byStage = blocks.groupBy { it.stageRaw }.mapValues { (_, b) -> b.sumOf { it.durationMinutes } }
         SleepStageSummaryCards(
@@ -278,6 +281,7 @@ private fun SleepCarousel(
     blocksBySession: Map<String, List<SleepStageBlockEntity>>,
     viewModel: SleepViewModel? = null,
     tailSuggestion: com.pulseloop.service.SleepTailSuggestion? = null,
+    bedtimeEndBySession: Map<String, Long> = emptyMap(),
     onExtendTail: (com.pulseloop.service.SleepTailSuggestion) -> Unit = {},
 ) {
     // Reset to the first page whenever the day's session set changes (a different day / fewer
@@ -320,7 +324,7 @@ private fun SleepCarousel(
                 // multi-session day a phantom (the sofa evening the merge did not join to the
                 // night) is its own page, and this card is the only place to delete it (#78).
                 val runs = com.pulseloop.service.sleepRecordRuns(blocks)
-                if (runs.isNotEmpty()) SleepRecordsCard(s, runs, viewModel)
+                if (runs.isNotEmpty()) SleepRecordsCard(s, runs, viewModel, bedtimeEndBySession[s.id])
                 val byStage = blocks.groupBy { it.stageRaw }.mapValues { (_, b) -> b.sumOf { it.durationMinutes } }
                 SleepStageSummaryCards(
                     deep = SleepFormat.duration(byStage["DEEP"] ?: 0),
@@ -1154,6 +1158,7 @@ private fun SleepRecordsCard(
     session: SleepSessionEntity,
     runs: List<com.pulseloop.service.SleepRecordRun>,
     viewModel: SleepViewModel?,
+    bedtimeEndAt: Long? = null,
 ) {
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -1238,12 +1243,13 @@ private fun SleepRecordsCard(
         val index = runs.indexOf(run)
         SleepRecordEditDialog(
             run = run,
-            limits = remember(run, runs, session.date) {
+            limits = remember(run, runs, session.date, bedtimeEndAt) {
                 com.pulseloop.service.recordEditLimits(
                     run = run,
                     previous = runs.getOrNull(index - 1),
                     next = runs.getOrNull(index + 1),
                     wakingDay = session.date,
+                    bedtimeEndAt = if (index == runs.lastIndex) bedtimeEndAt else null,
                 )
             },
             onDismiss = { editingRun = null },
@@ -1502,6 +1508,8 @@ internal fun editLimitMessage(
             if (isStart) L10n.plural(R.plurals.edit_limit_outward_start, hours, hours, time)
             else L10n.plural(R.plurals.edit_limit_outward_end, hours, hours, time)
         }
+        com.pulseloop.service.RecordEditLimit.BEDTIME_BOUNDARY ->
+            L10n.get(R.string.edit_limit_bedtime_end, time)
         com.pulseloop.service.RecordEditLimit.NIGHT_BOUNDARY ->
             if (isStart) L10n.get(R.string.edit_limit_night_start, time) else L10n.get(R.string.edit_limit_night_end, time)
         com.pulseloop.service.RecordEditLimit.RING_MINUTES ->

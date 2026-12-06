@@ -813,9 +813,8 @@ private fun ActivityRecordsCard(
         if (expanded && buckets == null) buckets = viewModel?.bucketsForDay(dayStart) ?: emptyList()
     }
 
-    fun timeOf(startEpoch: Long): String =
-        com.pulseloop.util.LocaleFormats.time()
-            .format(Instant.ofEpochMilli(startEpoch).atZone(ZoneId.systemDefault()))
+    fun timeOf(bucket: com.pulseloop.data.entity.ActivityBucketEntity): String =
+        formatBucketTimeRange(bucket.startEpoch, bucket.endEpoch)
 
     Column(
         Modifier.fillMaxWidth().clip(shape).background(PulseColors.card).border(1.dp, PulseColors.borderSubtle, shape),
@@ -862,7 +861,7 @@ private fun ActivityRecordsCard(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                timeOf(bucket.startEpoch),
+                                timeOf(bucket),
                                 fontSize = 13.sp, color = PulseColors.textSecondary,
                                 modifier = Modifier.weight(1f),
                             )
@@ -907,7 +906,7 @@ private fun ActivityRecordsCard(
             title = { Text(stringResource(R.string.activity_record_delete_title)) },
             text = {
                 Text(
-                    stringResource(R.string.activity_record_delete_body, pluralStringResource(R.plurals.steps_count, bucket.steps, Formats.count(bucket.steps)), timeOf(bucket.startEpoch)),
+                    stringResource(R.string.activity_record_delete_body, pluralStringResource(R.plurals.steps_count, bucket.steps, Formats.count(bucket.steps)), timeOf(bucket)),
                 )
             },
             confirmButton = {
@@ -920,6 +919,22 @@ private fun ActivityRecordsCard(
             dismissButton = { TextButton(onClick = { pending = null }) { Text(stringResource(R.string.action_cancel)) } },
         )
     }
+}
+
+/**
+ * Format a step bucket as `"start – end"` when the ring supplied a valid end time (issue #152),
+ * or just `"start"` when only the start epoch is known.
+ */
+internal fun formatBucketTimeRange(
+    startEpoch: Long,
+    endEpoch: Long?,
+    zone: ZoneId = ZoneId.systemDefault(),
+): String {
+    val fmt = com.pulseloop.util.LocaleFormats.time()
+    val start = fmt.format(Instant.ofEpochMilli(startEpoch).atZone(zone))
+    if (endEpoch == null || endEpoch <= startEpoch) return start
+    val end = fmt.format(Instant.ofEpochMilli(endEpoch).atZone(zone))
+    return "$start – $end"
 }
 
 /** How many activity records the list shows before asking (issue #70). */

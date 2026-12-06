@@ -35,10 +35,13 @@ object YCBTHealthRecords {
             val steps = YCBTBytes.u16(r, 8)
             val distance = YCBTBytes.u16(r, 10)
             if (steps <= 0 && distance <= 0) return@mapNotNull null
+            val start = YCBTBytes.date(YCBTBytes.u32(r, 0))
+            val end = YCBTBytes.date(YCBTBytes.u32(r, 4)).takeIf { it.isAfter(start) }
             RingDecodedEvent.ActivityBucket(
-                _timestamp = YCBTBytes.date(YCBTBytes.u32(r, 0)),
+                _timestamp = start,
                 steps = steps,
                 distanceMeters = distance,
+                endTimestamp = end,
             )
         }
     }

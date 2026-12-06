@@ -84,7 +84,17 @@ object SleepTailSuggestionDetector {
             .filterNot { DemoDataPolicy.isDemo(it.sourceRaw) }
         if (realSessions.isEmpty()) return null
 
-        val bucketMs = stepBucketDurationMs.coerceAtLeast(MINUTE_MS)
+        val observedDurationMs = stepBuckets
+            .mapNotNull { b ->
+                b.endEpoch?.let { it - b.startEpoch }?.takeIf { it in MINUTE_MS..(60 * MINUTE_MS) }
+            }
+            .groupingBy { it }
+            .eachCount()
+            .entries
+            .sortedWith(compareByDescending<Map.Entry<Long, Int>> { it.value }.thenBy { it.key })
+            .firstOrNull()
+            ?.key
+        val bucketMs = (observedDurationMs ?: stepBucketDurationMs).coerceAtLeast(MINUTE_MS)
         // Prefer the longest/primary session on days that also hold a short afternoon nap.
         val candidates = realSessions.sortedWith(
             compareByDescending<SleepSessionEntity> { it.totalMinutes }.thenByDescending { it.endAt },
@@ -129,9 +139,10 @@ object SleepTailSuggestionDetector {
             // buckets starting before lastRun.endAt belong to the brief get-up when the ring stopped
             // and buckets straddling windowEnd capture turning Bedtime off.
             val hasStepsInGap = stepBuckets.any { b ->
+                val bucketEnd = b.endEpoch?.takeIf { it > b.startEpoch } ?: (b.startEpoch + bucketMs)
                 b.steps > 0 &&
                     b.startEpoch >= lastRun.endAt &&
-                    b.startEpoch + bucketMs <= windowEnd
+                    bucketEnd <= windowEnd
             }
             if (hasStepsInGap) continue
 

@@ -153,6 +153,7 @@ data class ActivityBucketEntity(
     val distanceMeters: Double = 0.0,
     val source: String = "ring_history",
     val updatedAt: Long = System.currentTimeMillis(),
+    val endEpoch: Long? = null,
 )
 
 /**

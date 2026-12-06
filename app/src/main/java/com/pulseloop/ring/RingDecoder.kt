@@ -114,10 +114,12 @@ class RingDecoder(private val clock: JringClock? = null) {
         if (bytes.size < 20) return listOf(unknown(0x10, bytes))
         val baseTimestamp = Instant.ofEpochSecond(u32le(bytes, 1).toLong())
         return (5..19).map { i ->
+            val bucketStart = baseTimestamp.plusSeconds((i - 5) * 60L)
             RingDecodedEvent.ActivityBucket(
-                _timestamp = baseTimestamp.plusSeconds((i - 5) * 60L),
+                _timestamp = bucketStart,
                 steps = bytes[i].toInt() and 0xFF,
                 distanceMeters = 0,  // 0x10 doesn't carry distance
+                endTimestamp = bucketStart.plusSeconds(60L),
             )
         }
     }

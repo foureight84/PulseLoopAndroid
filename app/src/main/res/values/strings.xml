@@ -303,6 +303,11 @@
     <string name="privacy_backup_desc">Export all your data to a single JSON file for backup, device migration, or external analysis. Import restores everything — replacing all current data.</string>
     <string name="privacy_export_chooser">Export PulseLoop Data</string>
     <string name="privacy_export_failed">Export failed</string>
+    <string name="privacy_export_choose_dest">Choose how to export your PulseLoop backup.</string>
+    <string name="privacy_export_save_to_device">Save to device</string>
+    <string name="privacy_export_share">Share</string>
+    <string name="privacy_export_done">Export Complete</string>
+    <string name="privacy_export_saved">Backup saved to device.</string>
     <string name="privacy_exporting">Exporting…</string>
     <string name="privacy_export_all">Export All Data</string>
     <string name="privacy_importing">Importing…</string>
@@ -546,6 +551,7 @@
     </plurals>
     <string name="edit_limit_night_start">Starting past %1$s would move it into another night.</string>
     <string name="edit_limit_night_end">Ending past %1$s would move it into another night.</string>
+    <string name="edit_limit_bedtime_end">Bedtime ended at %1$s — you can extend up to then.</string>
     <string name="edit_limit_ring_minutes">Keep at least a minute of what the ring recorded (%1$s – %2$s).</string>
     <string name="duration_m">%1$dm</string>
     <string name="duration_hm">%1$dh %2$02dm</string>
