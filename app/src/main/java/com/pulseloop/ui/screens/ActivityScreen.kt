@@ -147,7 +147,7 @@ fun ActivityScreen(
         // past day's steps/distance/calories are reachable the way Sleep already allows.
         item { ActivityDayNavHeader(state, viewModel) }
 
-        item { DailyActivitySummaryCard(state, units) }
+        item { DailyActivitySummaryCard(state, units) { navController?.navigate("activityTrends") { launchSingleTop = true } } }
 
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -384,7 +384,11 @@ private fun dayHeaderLabel(dayMillis: Long): String {
 // ─────────────────── Daily summary card (stats + rings) ───────────────────
 
 @Composable
-private fun DailyActivitySummaryCard(state: ActivityViewModel.ActivityState, units: UnitSystem) {
+private fun DailyActivitySummaryCard(
+    state: ActivityViewModel.ActivityState,
+    units: UnitSystem,
+    onClick: () -> Unit = {},
+) {
     val shape = RoundedCornerShape(20.dp)
     // The shown day's totals, not always-today: day navigation must move this card (issue #76).
     // No fallback to today: a day with no stored row is a day with no data, not today's (issue #101).
@@ -406,6 +410,7 @@ private fun DailyActivitySummaryCard(state: ActivityViewModel.ActivityState, uni
         Modifier
             .fillMaxWidth()
             .clip(shape)
+            .clickable(onClick = onClick)
             .background(PulseColors.card)
             .border(1.dp, PulseColors.borderSubtle, shape)
             .padding(16.dp),
