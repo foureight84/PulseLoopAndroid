@@ -103,9 +103,9 @@ enum class OpenRouterModel(val slug: String, val blurb: String, val reasoningEff
  * and retires them on Nov 18 2026. A stored M2.5/M2.7 choice keeps working until then, and the
  * live model list flags it once MiniMax stops listing it.
  */
-enum class MiniMaxModel(val slug: String, val blurb: String) {
-    M31_FLASH("MiniMax-M3.1-Flash", "Fast & lower cost (default)"),
-    M3("MiniMax-M3", "Multimodal reasoning & tool use");
+enum class MiniMaxModel(val slug: String, val blurb: String, val reasoningEfforts: List<ReasoningEffort>) {
+    M31_FLASH("MiniMax-M3.1-Flash", "Fast & lower cost (default)", ReasoningEffort.LOW_TO_MAX),
+    M3("MiniMax-M3", "Multimodal reasoning & tool use", emptyList());
 
     val label: String get() = slug
 

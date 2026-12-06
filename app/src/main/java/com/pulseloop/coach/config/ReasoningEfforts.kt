@@ -26,9 +26,10 @@ object ReasoningEfforts {
                 OpenRouterModel.entries.firstOrNull { it.slug == slug }?.reasoningEfforts ?: live?.reasoningEfforts
             CoachProviderMode.USER_GEMINI_KEY ->
                 GeminiModel.entries.firstOrNull { it.slug == slug }?.reasoningEfforts ?: geminiLevels(slug)
-            // Neither client sends a `reasoning` field (MiniMax reasons inline; see the local
-            // client's header), so there is nothing to choose.
-            CoachProviderMode.USER_MINIMAX_KEY, CoachProviderMode.LOCAL_OPENAI_COMPAT -> emptyList()
+            CoachProviderMode.USER_MINIMAX_KEY ->
+                MiniMaxModel.entries.firstOrNull { it.slug == slug }?.reasoningEfforts ?: emptyList()
+            // Local client sends no reasoning field (see the local client's header).
+            CoachProviderMode.LOCAL_OPENAI_COMPAT -> emptyList()
             // Offline / backend proxy send OpenAI requests (CoachClientResolver's fallback branch),
             // and Settings shows the OpenAI picker for them.
             else -> known(CoachProviderMode.USER_OPENAI_KEY, slug, live)
