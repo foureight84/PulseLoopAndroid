@@ -299,6 +299,11 @@
     <string name="privacy_backup_desc">Экспортируйте все данные в один JSON-файл для резервной копии, переноса на другое устройство или внешнего анализа. Импорт восстанавливает всё, заменяя текущие данные.</string>
     <string name="privacy_export_chooser">Экспорт данных PulseLoop</string>
     <string name="privacy_export_failed">Не удалось экспортировать</string>
+    <string name="privacy_export_choose_dest">Выберите способ экспорта резервной копии PulseLoop.</string>
+    <string name="privacy_export_save_to_device">Сохранить на устройство</string>
+    <string name="privacy_export_share">Поделиться</string>
+    <string name="privacy_export_done">Экспорт завершён</string>
+    <string name="privacy_export_saved">Резервная копия сохранена на устройство.</string>
     <string name="privacy_exporting">Экспорт…</string>
     <string name="privacy_export_all">Экспортировать все данные</string>
     <string name="privacy_importing">Импорт…</string>
@@ -558,6 +563,7 @@
     </plurals>
     <string name="edit_limit_night_start">Начало раньше %1$s перенесёт запись в другую ночь.</string>
     <string name="edit_limit_night_end">Окончание позже %1$s перенесёт запись в другую ночь.</string>
+    <string name="edit_limit_bedtime_end">Режим сна закончился в %1$s — можно продлить до этого времени.</string>
     <string name="edit_limit_ring_minutes">Оставьте хотя бы минуту из того, что записало кольцо (%1$s – %2$s).</string>
     <string name="duration_m">%1$d мин</string>
     <string name="duration_hm">%1$d ч %2$02d мин</string>

@@ -37,6 +37,9 @@ object LocaleFormats {
     /** Hours and minutes in the locale's preferred clock ("3:45 PM" / "15:45"). */
     fun time(): DateTimeFormatter = formatter("jmm", "h:mm a")
 
+    /** Hours, minutes, and seconds in the locale's preferred clock ("3:45:12 PM" / "15:45:12"). */
+    fun timeWithSeconds(): DateTimeFormatter = formatter("jmmss", "h:mm:ss a")
+
     /** A new [java.text.SimpleDateFormat] each call: the class is not thread-safe. */
     fun simpleDateFormat(skeleton: String, fallback: String, locale: Locale = Locale.getDefault()) =
         java.text.SimpleDateFormat(pattern(skeleton, fallback, locale), locale)

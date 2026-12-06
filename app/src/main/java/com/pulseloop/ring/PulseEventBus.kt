@@ -71,7 +71,12 @@ sealed class PulseEvent {
                     (deviceType?.hashCode() ?: 0)
     }
     data class ActivityUpdate(val timestamp: java.time.Instant, val steps: Int, val distanceMeters: Double, val calories: Double) : PulseEvent()
-    data class ActivityBucket(val timestamp: java.time.Instant, val steps: Int, val distanceMeters: Double) : PulseEvent()
+    data class ActivityBucket(
+        val timestamp: java.time.Instant,
+        val steps: Int,
+        val distanceMeters: Double,
+        val endTimestamp: java.time.Instant? = null,
+    ) : PulseEvent()
     data object ActivitySyncReset : PulseEvent()
     /** Steps counted by the phone's own pedometer, published by the app's
      *  [com.pulseloop.PhoneStepManager] when the user has chosen "phone" as their step source.

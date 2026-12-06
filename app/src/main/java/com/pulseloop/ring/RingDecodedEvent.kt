@@ -145,7 +145,8 @@ sealed class RingDecodedEvent {
     data class ActivityBucket(
         val _timestamp: Instant,
         val steps: Int,
-        val distanceMeters: Int
+        val distanceMeters: Int,
+        val endTimestamp: Instant? = null,
     ) : RingDecodedEvent() {
         override val kind = "activity_bucket"
         override val confidence = DecodeConfidence.KNOWN

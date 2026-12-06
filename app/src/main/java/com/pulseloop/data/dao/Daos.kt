@@ -201,6 +201,10 @@ interface ActivityBucketDao {
     @Query("SELECT * FROM activity_buckets WHERE date = :day ORDER BY startEpoch ASC")
     suspend fun byDay(day: Long): List<ActivityBucketEntity>
 
+    /** Recent buckets carrying an explicit end time — fallback duration for legacy rows (#152). */
+    @Query("SELECT * FROM activity_buckets WHERE endEpoch IS NOT NULL AND endEpoch > startEpoch ORDER BY startEpoch DESC LIMIT :limit")
+    suspend fun recentWithEndEpoch(limit: Int = 60): List<ActivityBucketEntity>
+
     @Query("SELECT EXISTS(SELECT 1 FROM activity_buckets)")
     suspend fun hasAny(): Boolean
 

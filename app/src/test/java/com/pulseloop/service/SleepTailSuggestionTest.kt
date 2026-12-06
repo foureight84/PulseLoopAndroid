@@ -780,4 +780,62 @@ class SleepTailSuggestionTest {
         // 60 burst samples at 04:00 collapse to 1 sample (80), averaged equally with 3x 56 -> (80+56*3)/4 = 62.
         assertEquals(62, enriched.nightAvgHeartRate)
     }
+
+    @Test
+    fun `explicit 30-min bucket endEpoch suppresses interior slot ignores straddling slot and gates short gaps`() {
+        val blocks = ringBlocks(startAt = at(0, 0), durationMinutes = 402) // 00:00..06:42
+        val s = session(blocks = blocks)
+
+        // Interior 30-min slot (07:00..07:30) inside 06:42..08:30 suppresses the prompt.
+        val suppressed = detect(
+            sessions = listOf(s),
+            blocksBySession = mapOf(s.id to blocks),
+            windows = listOf(ZenWindow(start = at(0, 0), end = at(8, 30))),
+            buckets = listOf(
+                ActivityBucketEntity(startEpoch = at(7, 0), date = wakingDay, steps = 31, endEpoch = at(7, 30)),
+            ),
+            lastFullSyncAt = at(8, 35),
+        )
+        assertNull(suppressed)
+
+        // Straddling 30-min slot (07:30..08:00) across bedtimeEndedAt=07:45 does not suppress,
+        // and aligned 07:00..07:30 is observable inside 06:42..07:45.
+        val straddlingAllowed = detect(
+            sessions = listOf(s),
+            blocksBySession = mapOf(s.id to blocks),
+            windows = listOf(ZenWindow(start = at(0, 0), end = at(7, 45))),
+            buckets = listOf(
+                ActivityBucketEntity(startEpoch = at(6, 0), date = wakingDay, steps = 5, endEpoch = at(6, 30)),
+                ActivityBucketEntity(startEpoch = at(7, 30), date = wakingDay, steps = 18, endEpoch = at(8, 0)),
+            ),
+            lastFullSyncAt = at(7, 50),
+        )
+        assertNotNull(straddlingAllowed)
+
+        // Gap 06:42..07:20 has no full aligned 30-min slot (07:00..07:30 extends past 07:20) -> null.
+        val unobservable = detect(
+            sessions = listOf(s),
+            blocksBySession = mapOf(s.id to blocks),
+            windows = listOf(ZenWindow(start = at(0, 0), end = at(7, 20))),
+            buckets = listOf(
+                ActivityBucketEntity(startEpoch = at(6, 0), date = wakingDay, steps = 5, endEpoch = at(6, 30)),
+            ),
+            lastFullSyncAt = at(7, 25),
+        )
+        assertNull(unobservable)
+
+        // Anomalous >60m bucket duration (e.g. 3h) is ignored when inferring bucketMs so valid prompts
+        // with legacy (endEpoch = null) buckets still fire.
+        val anomalousIgnored = detect(
+            sessions = listOf(s),
+            blocksBySession = mapOf(s.id to blocks),
+            windows = listOf(ZenWindow(start = at(0, 0), end = at(7, 30))),
+            buckets = listOf(
+                ActivityBucketEntity(startEpoch = at(12, 0), date = wakingDay, steps = 100, endEpoch = at(15, 0)),
+                ActivityBucketEntity(startEpoch = at(6, 0), date = wakingDay, steps = 5, endEpoch = null),
+            ),
+            lastFullSyncAt = at(7, 35),
+        )
+        assertNotNull(anomalousIgnored)
+    }
 }
