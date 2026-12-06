@@ -505,4 +505,61 @@ class YCBTHistoryTransferTest {
         }
         assertEquals(listOf(RingDecodedEvent.HistorySyncFinished), drainEvents)
     }
+
+    @Test
+    fun `unanswered spo2 and temperature are skipped on later syncs until cancel`() = runBlocking {
+        val writer = FakeWriter()
+        val transfer = YCBTHistoryTransfer(writer = writer, inactivitySeconds = 0.05, absoluteCapSeconds = 0.2)
+
+        transfer.start(listOf(YCBTHistoryType.SPO2, YCBTHistoryType.TEMPERATURE))
+        // Let both watchdog timeouts fire with zero replies.
+        delay(250)
+        assertFalse(transfer.isActive)
+
+        writer.sent.clear()
+        transfer.start(listOf(YCBTHistoryType.SPO2, YCBTHistoryType.TEMPERATURE, YCBTHistoryType.HEART))
+        // Only HEART should be queried; SPO2 and TEMPERATURE were remembered as silent.
+        assertEquals(1, writer.sent.size)
+        assertEquals(YCBTHistoryType.HEART.queryKey, writer.sent[0][1].toInt() and 0xFF)
+
+        // Cancel (disconnect) clears silent memory so a new link asks again.
+        transfer.cancel()
+        writer.sent.clear()
+        transfer.start(listOf(YCBTHistoryType.SPO2))
+        assertEquals(1, writer.sent.size)
+        assertEquals(YCBTHistoryType.SPO2.queryKey, writer.sent[0][1].toInt() and 0xFF)
+    }
+
+    @Test
+    fun `unanswered core history type is retried on next sync`() = runBlocking {
+        val writer = FakeWriter()
+        val transfer = YCBTHistoryTransfer(writer = writer, inactivitySeconds = 0.05, absoluteCapSeconds = 0.2)
+
+        transfer.start(listOf(YCBTHistoryType.HEART))
+        delay(120)
+        assertFalse(transfer.isActive)
+
+        writer.sent.clear()
+        transfer.start(listOf(YCBTHistoryType.HEART))
+        assertEquals(1, writer.sent.size)
+        assertEquals(YCBTHistoryType.HEART.queryKey, writer.sent[0][1].toInt() and 0xFF)
+    }
+
+    @Test
+    fun `answered spo2 that later stalls is not marked silent`() = runBlocking {
+        val writer = FakeWriter()
+        val transfer = YCBTHistoryTransfer(writer = writer, inactivitySeconds = 0.05, absoluteCapSeconds = 0.2)
+
+        transfer.start(listOf(YCBTHistoryType.SPO2))
+        // Ring answers with a valid header, then stalls before terminal.
+        transfer.handle(cmd = YCBTHistoryType.SPO2.queryKey, payload = header(records = 1, packets = 1, bytes = 20))
+        delay(120)
+        assertFalse(transfer.isActive)
+
+        // Because it answered, SPO2 must be retried on the next sync.
+        writer.sent.clear()
+        transfer.start(listOf(YCBTHistoryType.SPO2))
+        assertEquals(1, writer.sent.size)
+        assertEquals(YCBTHistoryType.SPO2.queryKey, writer.sent[0][1].toInt() and 0xFF)
+    }
 }

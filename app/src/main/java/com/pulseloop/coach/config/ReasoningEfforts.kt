@@ -57,6 +57,9 @@ object ReasoningEfforts {
     internal fun geminiLevels(slug: String): List<ReasoningEffort> {
         val major = GEMINI_VERSION.find(slug)?.groupValues?.get(1)?.toIntOrNull() ?: return emptyList()
         if (major < 3) return emptyList()
+        if (slug.startsWith("gemini-4-hydrogen") || slug.startsWith("gemini-4-neon")) {
+            return ReasoningEffort.COMMON + ReasoningEffort.XHIGH
+        }
         return if ("flash-lite" in slug) listOf(ReasoningEffort.MINIMAL) + ReasoningEffort.COMMON else ReasoningEffort.COMMON
     }
 

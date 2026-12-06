@@ -84,7 +84,7 @@ class MiniMaxClientTest {
             listOf(msg("user", "hi")), tools = listOf(webSearchTool, functionTool),
         ))
         // No :online suffix, and the hosted web_search spec is dropped — only the function survives.
-        assertEquals("MiniMax-M3", body["model"]!!.jsonPrimitive.content)
+        assertEquals(com.pulseloop.coach.config.MiniMaxModel.DEFAULT.slug, body["model"]!!.jsonPrimitive.content)
         val tools = body["tools"]!!.jsonArray
         assertEquals(1, tools.size)
         val tool = tools[0].jsonObject

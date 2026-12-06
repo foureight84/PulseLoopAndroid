@@ -32,6 +32,8 @@ class YCBTHistoryTransfer(
     private var buffer: ByteArray = ByteArray(0)
     private var retriedCurrentType = false
     private var unsupported: MutableSet<Int> = mutableSetOf()
+    private var silent: MutableSet<Int> = mutableSetOf()
+    private var currentTypeAnswered = false
     private var bufferCap = DEFAULT_BUFFER_CAP
     private var watchdogJob: Job? = null
     private var typeDeadline: Long? = null
@@ -40,6 +42,10 @@ class YCBTHistoryTransfer(
     companion object {
         private const val DEFAULT_BUFFER_CAP = 64 * 1024
         private const val MAX_BUFFER_CAP = 512 * 1024
+        private val MAY_GO_SILENT = setOf(
+            YCBTHistoryType.SPO2.queryKey,
+            YCBTHistoryType.TEMPERATURE.queryKey,
+        )
     }
 
     @get:Synchronized
@@ -49,15 +55,18 @@ class YCBTHistoryTransfer(
     fun start(types: List<YCBTHistoryType>, isFullSync: Boolean = true) {
         if (isActive) return
         emitFinishedOnComplete = isFullSync
-        queue = types.filter { !unsupported.contains(it.queryKey) }.toMutableList()
+        queue = types.filter(::isWorthAsking).toMutableList()
         advance()
     }
+
+    private fun isWorthAsking(type: YCBTHistoryType): Boolean =
+        type.queryKey !in unsupported && type.queryKey !in silent
 
     /** Add newly discovered capability-gated types without disturbing an active block. */
     @Synchronized
     fun append(types: List<YCBTHistoryType>) {
         val additions = types.distinct().filter { type ->
-            !unsupported.contains(type.queryKey) && type != currentType && type !in queue
+            isWorthAsking(type) && type != currentType && type !in queue
         }
         if (additions.isEmpty()) return
         if (state == State.IDLE) {
@@ -75,6 +84,8 @@ class YCBTHistoryTransfer(
         state = State.IDLE
         currentType = null
         queue.clear()
+        silent.clear()
+        currentTypeAnswered = false
         buffer = ByteArray(0)
         emitFinishedOnComplete = true
     }
@@ -84,6 +95,7 @@ class YCBTHistoryTransfer(
         buffer = ByteArray(0)
         bufferCap = DEFAULT_BUFFER_CAP
         retriedCurrentType = false
+        currentTypeAnswered = false
         if (queue.isEmpty()) {
             state = State.IDLE
             currentType = null
@@ -116,8 +128,12 @@ class YCBTHistoryTransfer(
         }
 
         return when (cmd) {
-            type.queryKey -> handleHeader(type, payload)
+            type.queryKey -> {
+                currentTypeAnswered = true
+                handleHeader(type, payload)
+            }
             type.ackKey -> {
+                currentTypeAnswered = true
                 appendData(payload)
                 armWatchdog(type)
                 emptyList()
@@ -204,6 +220,9 @@ class YCBTHistoryTransfer(
         // to the caller for exactly this reason; the watchdog path must do the same.
         val events = synchronized(this) {
             if (state == State.IDLE || currentType != type) return
+            if (!currentTypeAnswered && type.queryKey in MAY_GO_SILENT) {
+                silent.add(type.queryKey)
+            }
             advance()
         }
         publishOutOfBand(events)
