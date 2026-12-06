@@ -729,6 +729,15 @@ class ActivityViewModel(
         try { db.activityBucketDao().byDay(day).sortedByDescending { it.startEpoch } }
         catch (_: Exception) { emptyList() }
 
+    /** Most common observed bucket duration (1–60 min) across recent synced buckets, or null if none have endEpoch yet (#152). */
+    suspend fun observedBucketDurationMs(): Long? = try {
+        com.pulseloop.service.SleepTailSuggestionDetector.observedStepBucketDurationMs(
+            db.activityBucketDao().recentWithEndEpoch(60),
+        )
+    } catch (_: Exception) {
+        null
+    }
+
     /** Delete one bucket and restate its day. Returns the day's remaining buckets. */
     suspend fun deleteBucket(startEpoch: Long): List<ActivityBucketEntity> {
         val day = TimeUtil.startOfDayLocal(startEpoch)

@@ -328,6 +328,7 @@ private fun shownDayLabel(state: ActivityViewModel.ActivityState): String {
  *  minus the swipe/picker: Activity needs only to reach days the store already holds. */
 @Composable
 private fun ActivityDayNavHeader(state: ActivityViewModel.ActivityState, viewModel: ActivityViewModel?) {
+    val shownDay = shownDayStart(state)
     val canOlder = state.dayOffset < state.maxDayOffset
     val canNewer = state.dayOffset > 0
     Row(
@@ -336,12 +337,23 @@ private fun ActivityDayNavHeader(state: ActivityViewModel.ActivityState, viewMod
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         ActivityNavChevron(Icons.Filled.ChevronLeft, stringResource(R.string.action_previous_day), canOlder) { viewModel?.stepDay(older = true) }
-        Text(
-            dayHeaderLabel(shownDayStart(state)),
-            fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = PulseColors.textPrimary,
-            modifier = Modifier.weight(1f),
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-        )
+        Column(
+            Modifier
+                .weight(1f)
+                .padding(vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                dayHeaderLabel(shownDay),
+                fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = PulseColors.textPrimary,
+            )
+            val sub = dayHeaderSubLabel(shownDay)
+            Text(
+                sub.ifEmpty { " " },
+                fontSize = 11.sp, fontWeight = FontWeight.Medium,
+                letterSpacing = 0.5.sp, color = PulseColors.textSecondary,
+            )
+        }
         ActivityNavChevron(Icons.Filled.ChevronRight, stringResource(R.string.action_next_day), canNewer) { viewModel?.stepDay(older = false) }
     }
 }
@@ -379,6 +391,18 @@ private fun dayHeaderLabel(dayMillis: Long): String {
         date.year == java.time.Year.now().value -> date.format(com.pulseloop.util.LocaleFormats.formatter("EEEMMMd", "EEE, MMM d"))
         else -> date.format(com.pulseloop.util.LocaleFormats.formatter("yMMMd", "MMM d, yyyy"))
     }
+}
+
+/** Secondary line: an absolute date when the primary line is relative, else empty (matches SleepDayNavHeader, #152). */
+internal fun dayHeaderSubLabel(
+    dayMillis: Long,
+    todayMillis: Long = com.pulseloop.util.TimeUtil.startOfTodayLocal(),
+    zone: ZoneId = ZoneId.systemDefault(),
+): String {
+    val daysAgo = ((todayMillis - dayMillis) / 86_400_000L).toInt()
+    if (daysAgo >= 7) return ""
+    val date = Instant.ofEpochMilli(dayMillis).atZone(zone)
+    return date.format(com.pulseloop.util.LocaleFormats.formatter("EEEMMMd", "EEE, MMM d")).uppercase(java.util.Locale.getDefault())
 }
 
 // ─────────────────── Daily summary card (stats + rings) ───────────────────
@@ -804,17 +828,26 @@ private fun ActivityRecordsCard(
     val scope = rememberCoroutineScope()
     var expanded by remember { mutableStateOf(false) }
     var buckets by remember(dayStart) { mutableStateOf<List<com.pulseloop.data.entity.ActivityBucketEntity>?>(null) }
+    var fallbackDurationMs by remember(dayStart) { mutableStateOf<Long?>(null) }
     var pending by remember { mutableStateOf<com.pulseloop.data.entity.ActivityBucketEntity?>(null) }
     var visibleCount by remember(dayStart) { mutableStateOf(ACTIVITY_RECORDS_PAGE_SIZE) }
     val shape = RoundedCornerShape(20.dp)
 
     // Loaded only when opened: the list is a query per day and most visits never expand it.
     LaunchedEffect(expanded, dayStart) {
-        if (expanded && buckets == null) buckets = viewModel?.bucketsForDay(dayStart) ?: emptyList()
+        if (expanded && buckets == null) {
+            val loaded = viewModel?.bucketsForDay(dayStart) ?: emptyList()
+            buckets = loaded
+            if (loaded.any { it.endEpoch == null }) {
+                fallbackDurationMs =
+                    com.pulseloop.service.SleepTailSuggestionDetector.observedStepBucketDurationMs(loaded)
+                        ?: viewModel?.observedBucketDurationMs()
+            }
+        }
     }
 
     fun timeOf(bucket: com.pulseloop.data.entity.ActivityBucketEntity): String =
-        formatBucketTimeRange(bucket.startEpoch, bucket.endEpoch)
+        formatBucketTimeRange(bucket.startEpoch, bucket.endEpoch, fallbackDurationMs = fallbackDurationMs)
 
     Column(
         Modifier.fillMaxWidth().clip(shape).background(PulseColors.card).border(1.dp, PulseColors.borderSubtle, shape),
@@ -922,18 +955,22 @@ private fun ActivityRecordsCard(
 }
 
 /**
- * Format a step bucket as `"start – end"` when the ring supplied a valid end time (issue #152),
- * or just `"start"` when only the start epoch is known.
+ * Format a step bucket as `"start – end"` when the ring supplied a valid end time (issue #152)
+ * or when [fallbackDurationMs] is known from other buckets on the same ring, or just `"start"`
+ * when neither is available.
  */
 internal fun formatBucketTimeRange(
     startEpoch: Long,
     endEpoch: Long?,
     zone: ZoneId = ZoneId.systemDefault(),
+    fallbackDurationMs: Long? = null,
 ): String {
     val fmt = com.pulseloop.util.LocaleFormats.time()
     val start = fmt.format(Instant.ofEpochMilli(startEpoch).atZone(zone))
-    if (endEpoch == null || endEpoch <= startEpoch) return start
-    val end = fmt.format(Instant.ofEpochMilli(endEpoch).atZone(zone))
+    val resolvedEnd = endEpoch?.takeIf { it > startEpoch }
+        ?: fallbackDurationMs?.takeIf { it > 0L }?.let { startEpoch + it }
+        ?: return start
+    val end = fmt.format(Instant.ofEpochMilli(resolvedEnd).atZone(zone))
     return "$start – $end"
 }
 

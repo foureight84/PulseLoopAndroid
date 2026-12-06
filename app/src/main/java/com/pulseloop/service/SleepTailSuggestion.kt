@@ -65,6 +65,22 @@ object SleepTailSuggestionDetector {
     fun supportsIntradayStepBuckets(deviceType: RingDeviceType?): Boolean =
         deviceType != RingDeviceType.CRP && deviceType != RingDeviceType.LUCK_RING
 
+    /**
+     * Most common explicit bucket duration (1–60 min) among [stepBuckets], with deterministic
+     * tie-breaking on the shorter duration, or null when no bucket carries a valid `endEpoch`.
+     */
+    fun observedStepBucketDurationMs(stepBuckets: List<ActivityBucketEntity>): Long? =
+        stepBuckets
+            .mapNotNull { b ->
+                b.endEpoch?.let { it - b.startEpoch }?.takeIf { it in MINUTE_MS..(60 * MINUTE_MS) }
+            }
+            .groupingBy { it }
+            .eachCount()
+            .entries
+            .sortedWith(compareByDescending<Map.Entry<Long, Int>> { it.value }.thenBy { it.key })
+            .firstOrNull()
+            ?.key
+
     fun detect(
         daySessions: List<SleepSessionEntity>,
         dayBlocks: Map<String, List<SleepStageBlockEntity>>,
@@ -84,16 +100,7 @@ object SleepTailSuggestionDetector {
             .filterNot { DemoDataPolicy.isDemo(it.sourceRaw) }
         if (realSessions.isEmpty()) return null
 
-        val observedDurationMs = stepBuckets
-            .mapNotNull { b ->
-                b.endEpoch?.let { it - b.startEpoch }?.takeIf { it in MINUTE_MS..(60 * MINUTE_MS) }
-            }
-            .groupingBy { it }
-            .eachCount()
-            .entries
-            .sortedWith(compareByDescending<Map.Entry<Long, Int>> { it.value }.thenBy { it.key })
-            .firstOrNull()
-            ?.key
+        val observedDurationMs = observedStepBucketDurationMs(stepBuckets)
         val bucketMs = (observedDurationMs ?: stepBucketDurationMs).coerceAtLeast(MINUTE_MS)
         // Prefer the longest/primary session on days that also hold a short afternoon nap.
         val candidates = realSessions.sortedWith(
