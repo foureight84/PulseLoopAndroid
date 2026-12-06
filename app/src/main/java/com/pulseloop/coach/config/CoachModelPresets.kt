@@ -71,13 +71,19 @@ enum class GeminiModel(val slug: String, val blurb: String, val reasoningEfforts
 enum class OpenRouterModel(val slug: String, val blurb: String, val reasoningEfforts: List<ReasoningEffort>) {
     // Levels are each model's `reasoning.supported_efforts` in OpenRouter's /api/v1/models.
     CLAUDE_SONNET("anthropic/claude-sonnet-5.5", "Balanced, great for coaching (default)", ReasoningEffort.LOW_TO_MAX),
-    CLAUDE_OPUS("anthropic/claude-opus-5.5", "Most capable Claude", ReasoningEffort.LOW_TO_MAX),
-    CLAUDE_HAIKU("anthropic/claude-haiku-5.5", "Fastest, lowest-cost Claude", ReasoningEffort.LOW_TO_MAX),
-    GPT_SOL("openai/gpt-6.1-sol", "OpenAI balanced flagship", ReasoningEffort.LOW_TO_MAX),
+    CLAUDE_OPUS("anthropic/claude-opus-5.5", "Advanced reasoning", ReasoningEffort.LOW_TO_MAX),
+    CLAUDE_HAIKU("anthropic/claude-haiku-5.5", "Fastest, lowest-cost Claude", listOf(ReasoningEffort.NONE) + ReasoningEffort.LOW_TO_MAX),
+    CLAUDE_FABLE("anthropic/claude-fable-5.2", "Most capable Claude", ReasoningEffort.LOW_TO_MAX),
+    GPT_ASTRA("openai/gpt-6.2-astra", "Best OpenAI reasoning", ReasoningEffort.LOW_TO_MAX),
+    GPT_SOL("openai/gpt-6.2-sol", "OpenAI balanced flagship", ReasoningEffort.LOW_TO_MAX),
+    GPT_SOL_61("openai/gpt-6.1-sol", "Previous-generation Sol", ReasoningEffort.LOW_TO_MAX),
     GPT_LUNA("openai/gpt-6-luna", "Lower cost & latency", listOf(ReasoningEffort.NONE) + ReasoningEffort.LOW_TO_MAX),
     GEMINI_PRO("google/gemini-4-argon", "Deep reasoning", ReasoningEffort.COMMON),
     GEMINI_FLASH("google/gemini-3.8-flash", "Fast & capable", ReasoningEffort.COMMON),
-    DEEPSEEK("deepseek/deepseek-v4.1-flash", "Strong open reasoning, low cost", listOf(ReasoningEffort.LOW, ReasoningEffort.HIGH, ReasoningEffort.MAX));
+    GEMINI_NEON("google/gemini-4-neon", "Balanced Gemini 4 reasoning", listOf(ReasoningEffort.LOW, ReasoningEffort.MEDIUM, ReasoningEffort.HIGH, ReasoningEffort.XHIGH)),
+    GEMINI_LITE("google/gemini-3.5-flash-lite", "Lowest-cost Gemini", listOf(ReasoningEffort.MINIMAL) + ReasoningEffort.COMMON),
+    DEEPSEEK("deepseek/deepseek-v4.1-flash-1017", "Strong open reasoning, low cost", listOf(ReasoningEffort.NONE, ReasoningEffort.LOW, ReasoningEffort.HIGH, ReasoningEffort.MAX)),
+    DEEPSEEK_910("deepseek/deepseek-v4.1-flash", "Previous DeepSeek V4.1 Flash snapshot", listOf(ReasoningEffort.NONE, ReasoningEffort.LOW, ReasoningEffort.HIGH, ReasoningEffort.MAX));
 
     val label: String get() = slug
 
@@ -97,18 +103,15 @@ enum class OpenRouterModel(val slug: String, val blurb: String, val reasoningEff
  * and retires them on Nov 18 2026. A stored M2.5/M2.7 choice keeps working until then, and the
  * live model list flags it once MiniMax stops listing it.
  */
-enum class MiniMaxModel(val slug: String, val blurb: String) {
-    M3("MiniMax-M3", "Latest — agentic reasoning, tool use, 1M context (default)"),
-    M21("MiniMax-M2.1", "Strong multi-language programming (~60 tps)"),
-    M21_HIGHSPEED("MiniMax-M2.1-highspeed", "M2.1 — faster (~100 tps)"),
-    M2("MiniMax-M2", "Agentic capabilities, advanced reasoning");
+enum class MiniMaxModel(val slug: String, val blurb: String, val reasoningEfforts: List<ReasoningEffort>) {
+    M31_FLASH("MiniMax-M3.1-Flash", "Fast & lower cost (default)", ReasoningEffort.LOW_TO_MAX),
+    M3("MiniMax-M3", "Multimodal reasoning & tool use", emptyList());
 
     val label: String get() = slug
 
     companion object {
-        /** Sensible default when switching to MiniMax — the latest agentic model,
-         *  best suited to the coach's multi-round tool loop. */
-        val DEFAULT = M3
+        /** Sensible default when switching to MiniMax. */
+        val DEFAULT = M31_FLASH
     }
 }
 
@@ -121,8 +124,11 @@ enum class MiniMaxModel(val slug: String, val blurb: String) {
 enum class OpenAIModel(val slug: String, val blurb: String, val reasoningEfforts: List<ReasoningEffort>) {
     // Sol and Astra reject `none` (HTTP 400).
     LUNA("gpt-6-luna", "Lower cost & latency", listOf(ReasoningEffort.NONE) + ReasoningEffort.LOW_TO_MAX),
-    SOL("gpt-6.1-sol", "Balanced (default)", ReasoningEffort.LOW_TO_MAX),
-    ASTRA("gpt-6-astra", "Best reasoning", ReasoningEffort.LOW_TO_MAX);
+    TERRA("gpt-6.1-terra", "Efficient reasoning", listOf(ReasoningEffort.NONE) + ReasoningEffort.LOW_TO_MAX),
+    SOL("gpt-6.2-sol", "Balanced (default)", ReasoningEffort.LOW_TO_MAX),
+    ASTRA("gpt-6.2-astra", "Best reasoning", ReasoningEffort.LOW_TO_MAX),
+    SOL_61("gpt-6.1-sol", "Previous-generation Sol", ReasoningEffort.LOW_TO_MAX),
+    ASTRA_60("gpt-6-astra", "Previous-generation Astra", ReasoningEffort.LOW_TO_MAX);
 
     val label: String get() = slug
 

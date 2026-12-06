@@ -180,6 +180,12 @@ class RWfitDriver(
                 listOf(RingDecodedEvent.Status(address = null))
             }
 
+            t.cmd == 0x02.toByte() && t.key == 0x63.toByte() -> {
+                val raw = byteArrayOf(t.cmd, t.key, t.keyFlag) + frame.payload
+                val menu = RWfitProtocol.FunctionMenu.parse(raw) ?: return emptyList()
+                listOf(RingDecodedEvent.SupportFunctions(menu.capabilities))
+            }
+
             // The 05-group history bodies, decoded per-type from the vendor parsers
             // (`x5/b.java` a0/V/T/Z/U/S/W/Y/R — see RWfitJLHistory for the layouts). Steps come
             // up as ActivityBuckets (the records are per-interval deltas the vendor sums per

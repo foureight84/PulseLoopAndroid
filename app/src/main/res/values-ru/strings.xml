@@ -1364,4 +1364,16 @@
     <string name="mqtt_remove_confirm_action">Очистить</string>
     <string name="mqtt_cancel">Отмена</string>
     <string name="mqtt_removed_feedback">Сохранённые топики MQTT очищены</string>
+    <string name="activity_trends_title">Тренды активности</string>
+    <string name="trends_period_week">Неделя</string>
+    <string name="trends_period_month">Месяц</string>
+    <string name="trends_period_year">Год</string>
+    <string name="trends_steps_per_day">%1$s шагов/день</string>
+    <string name="trends_distance_per_day">%1$s %2$s/день</string>
+    <string name="trends_calories_per_day">%1$s ккал/день</string>
+    <string name="trends_goal_steps">Цель %1$s</string>
+    <string name="trends_goal_distance">Цель %1$s %2$s</string>
+    <string name="trends_goal_calories">Цель %1$s ккал</string>
+    <string name="trends_what_this_means">ЧТО ЭТО ЗНАЧИТ</string>
+    <string name="trends_explainer_body">Каждый столбец — итог за день (или среднее за день в месяце за год). Пунктирная линия — ваша дневная цель. Значение сверху — среднее за выбранный период.</string>
 </resources>

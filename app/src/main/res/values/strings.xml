@@ -1320,4 +1320,16 @@
     <string name="mqtt_remove_confirm_action">Clear</string>
     <string name="mqtt_cancel">Cancel</string>
     <string name="mqtt_removed_feedback">Cleared retained MQTT topics</string>
+    <string name="activity_trends_title">Activity Trends</string>
+    <string name="trends_period_week">Week</string>
+    <string name="trends_period_month">Month</string>
+    <string name="trends_period_year">Year</string>
+    <string name="trends_steps_per_day">%1$s steps/day</string>
+    <string name="trends_distance_per_day">%1$s %2$s/day</string>
+    <string name="trends_calories_per_day">%1$s cal/day</string>
+    <string name="trends_goal_steps">Goal %1$s</string>
+    <string name="trends_goal_distance">Goal %1$s %2$s</string>
+    <string name="trends_goal_calories">Goal %1$s cal</string>
+    <string name="trends_what_this_means">WHAT THIS MEANS</string>
+    <string name="trends_explainer_body">Each bar is one day\'s total (or a month\'s daily average for the year). The dashed line is your daily goal — bars above it are days you hit it. The value up top is your average for the range.</string>
 </resources>

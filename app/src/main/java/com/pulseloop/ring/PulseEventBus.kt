@@ -26,6 +26,7 @@ sealed class PulseEvent {
         val traffic: Boolean = false,
         val timestamp: Long = System.currentTimeMillis(),
     ) : PulseEvent()
+    data class HistoryCommitBarrier(val id: String) : PulseEvent()
     data class DeviceStateChanged(
         val state: RingConnectionState,
         val address: String?,
