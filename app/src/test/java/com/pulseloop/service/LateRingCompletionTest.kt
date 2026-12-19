@@ -18,7 +18,7 @@ class LateRingCompletionTest {
         assertFalse(
             RingSyncCoordinator.isLateRingCompletion(
                 completedByRing = true,
-                elapsedMs = 85_000L,
+                elapsedMs = 75_000L,
                 windowSeconds = 75L,
             )
         )
@@ -37,7 +37,7 @@ class LateRingCompletionTest {
         assertTrue(
             RingSyncCoordinator.isLateRingCompletion(
                 completedByRing = true,
-                elapsedMs = 85_001L,
+                elapsedMs = 75_001L,
                 windowSeconds = 75L,
             )
         )

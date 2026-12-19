@@ -13,6 +13,7 @@ import com.pulseloop.ring.RingConnectionState
 import com.pulseloop.settings.ApiKeyStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -116,12 +117,14 @@ class RingSyncWorker(
 
                 var connected = false
                 bleClient.onConnected = {
-                    connected = true
-                    // Run startup sync to pull activity, HR, sleep, etc.
-                    val engine = bleClient.syncEngine
-                    engine?.setMeasurementSettings(measurementSettings)
-                    profileValues?.let { engine?.setUserProfile(it) }
-                    engine?.runStartup()
+                    if (!isStopped) {
+                        connected = true
+                        // Run startup sync to pull activity, HR, sleep, etc.
+                        val engine = bleClient.syncEngine
+                        engine?.setMeasurementSettings(measurementSettings)
+                        profileValues?.let { engine?.setUserProfile(it) }
+                        engine?.runStartup()
+                    }
                 }
 
                 if (isStopped || isAppForeground()) return@withTimeout Result.success()
@@ -153,6 +156,9 @@ class RingSyncWorker(
 
                 Result.success()
             }
+        } catch (e: TimeoutCancellationException) {
+            // Normal 45 s sync timeout: don't surface a periodic worker failure in WorkManager.
+            Result.success()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

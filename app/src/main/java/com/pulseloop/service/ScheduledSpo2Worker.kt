@@ -216,7 +216,11 @@ class ScheduledSpo2Worker(
             withContext(Dispatchers.Main) { coordinator.start() }
             // The same startup the app runs on connect: claims the ring and pushes settings, and
             // pulls history while it is at it.
-            client.onConnected = { withContext(Dispatchers.Main) { coordinator.runStartupSequence() } }
+            client.onConnected = {
+                if (!isStopped) {
+                    withContext(Dispatchers.Main) { coordinator.runStartupSequence() }
+                }
+            }
             client.connectLastKnown()
 
             // If background sync is currently running, pause our connect timeout countdown so we
