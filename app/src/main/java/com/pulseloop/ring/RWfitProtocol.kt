@@ -215,6 +215,7 @@ object RWfitProtocol {
         const val HRV: Byte = 0x0A
         const val STRESS: Byte = 0x0D
         const val BLOOD_SUGAR: Byte = 0x10
+        const val TODAY_STEPS: Byte = 0x1A
     }
 
     /**
@@ -276,4 +277,40 @@ object RWfitProtocol {
     /** `y5/b.java j(byte[])` over two bytes — big-endian u16. */
     fun readU16BE(data: ByteArray, offset: Int): Int =
         ((data[offset].toInt() and 0xFF) shl 8) or (data[offset + 1].toInt() and 0xFF)
+
+    /** SDK 0263 function menu: bit 0 at absolute payload offsets (including the 3-byte triple). */
+    object FunctionMenu {
+        data class Result(
+            val capabilities: Set<WearableCapability>,
+            val requiresPassword: Boolean,
+        )
+
+        fun parse(payload: ByteArray): Result? {
+            if (payload.size < 0x5f) return null
+            val requiresPassword = (payload[0x2c].toInt() and 1) != 0
+            val caps = mutableSetOf<WearableCapability>()
+            if ((payload[0x53].toInt() and 1) != 0) {
+                if ((payload[0x54].toInt() and 1) != 0) caps.add(WearableCapability.STEPS)
+                if ((payload[0x55].toInt() and 1) != 0) {
+                    caps.addAll(listOf(WearableCapability.HEART_RATE, WearableCapability.MANUAL_HEART_RATE, WearableCapability.REALTIME_HEART_RATE))
+                }
+                if ((payload[0x56].toInt() and 1) != 0) {
+                    caps.addAll(listOf(WearableCapability.BLOOD_PRESSURE, WearableCapability.MANUAL_BLOOD_PRESSURE))
+                }
+                if ((payload[0x57].toInt() and 1) != 0) {
+                    caps.addAll(listOf(WearableCapability.SLEEP, WearableCapability.REM_SLEEP))
+                }
+                if ((payload[0x59].toInt() and 1) != 0) {
+                    caps.addAll(listOf(WearableCapability.SPO2, WearableCapability.MANUAL_SPO2))
+                }
+                if ((payload[0x5a].toInt() and 1) != 0) {
+                    caps.addAll(listOf(WearableCapability.HRV, WearableCapability.MANUAL_HRV))
+                }
+                if ((payload[0x5b].toInt() and 1) != 0) caps.add(WearableCapability.STRESS)
+                if ((payload[0x5c].toInt() and 1) != 0) caps.add(WearableCapability.BLOOD_SUGAR)
+                if ((payload[0x5e].toInt() and 1) != 0) caps.add(WearableCapability.TEMPERATURE)
+            }
+            return Result(capabilities = caps, requiresPassword = requiresPassword)
+        }
+    }
 }

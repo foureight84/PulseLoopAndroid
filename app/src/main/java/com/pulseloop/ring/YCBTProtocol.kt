@@ -158,17 +158,18 @@ data class YCBTHistoryType(
     val ackKey: Int,
     val recordStride: Int?,
     val label: String,
+    val deleteKey: Int? = null,
 ) {
     companion object {
-        val SPORT = YCBTHistoryType(0x02, 0x11, 14, "activity")
-        val SLEEP = YCBTHistoryType(0x04, 0x13, null, "sleep")
-        val HEART = YCBTHistoryType(0x06, 0x15, 6, "heart rate")
-        val BLOOD = YCBTHistoryType(0x08, 0x17, 8, "blood pressure")
-        val ALL = YCBTHistoryType(0x09, 0x18, 20, "vitals")
-        val SPO2 = YCBTHistoryType(0x1a, 0x22, 6, "blood oxygen")
-        val TEMPERATURE = YCBTHistoryType(0x1e, 0x26, 7, "temperature")
-        val COMPREHENSIVE = YCBTHistoryType(0x2f, 0x30, 44, "metabolic")
-        val BODY_DATA = YCBTHistoryType(0x33, 0x34, 28, "body data")
+        val SPORT = YCBTHistoryType(0x02, 0x11, 14, "activity", deleteKey = 0x40)
+        val SLEEP = YCBTHistoryType(0x04, 0x13, null, "sleep", deleteKey = 0x41)
+        val HEART = YCBTHistoryType(0x06, 0x15, 6, "heart rate", deleteKey = 0x42)
+        val BLOOD = YCBTHistoryType(0x08, 0x17, 8, "blood pressure", deleteKey = 0x43)
+        val ALL = YCBTHistoryType(0x09, 0x18, 20, "vitals", deleteKey = 0x44)
+        val SPO2 = YCBTHistoryType(0x1a, 0x22, 6, "blood oxygen", deleteKey = 0x45)
+        val TEMPERATURE = YCBTHistoryType(0x1e, 0x26, 7, "temperature", deleteKey = 0x47)
+        val COMPREHENSIVE = YCBTHistoryType(0x2f, 0x30, 44, "metabolic", deleteKey = 0x4c)
+        val BODY_DATA = YCBTHistoryType(0x33, 0x34, 28, "body data", deleteKey = 0x4e)
 
         val CATALOG: List<YCBTHistoryType> = listOf(
             SPORT, SLEEP, HEART, BLOOD, ALL, SPO2, TEMPERATURE, COMPREHENSIVE, BODY_DATA
@@ -221,6 +222,11 @@ object YCBTHealthCommand {
 
     fun historyBlockAck(status: Int): ByteArray =
         byteArrayOf(YCBTGroup.HEALTH.toByte(), YCBTHealth.TERMINAL_BLOCK.toByte(), status.toByte())
+
+    fun historyDelete(type: YCBTHistoryType): ByteArray? {
+        val key = type.deleteKey ?: return null
+        return byteArrayOf(YCBTGroup.HEALTH.toByte(), key.toByte(), 0x02)
+    }
 }
 
 /** Device-side rejection of a command. */

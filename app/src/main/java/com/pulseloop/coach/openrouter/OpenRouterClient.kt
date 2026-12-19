@@ -397,6 +397,10 @@ class OpenRouterClient(
 
         if (outputItems.isEmpty()) throw ResponsesError.EmptyOutput
 
+        // OpenRouter needs the original reasoning details when continuing a tool call.
+        (message["reasoning_details"] as? JsonArray)?.takeIf { it.isNotEmpty() }?.let { details ->
+            assistantMessage["reasoning_details"] = details
+        }
         storedAssistantMessage[responseId] = JsonObject(assistantMessage)
         return OpenAIResponse(id = responseId, output = outputItems, usage = usage(root))
     }

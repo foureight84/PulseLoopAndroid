@@ -69,6 +69,7 @@ class YCBTSyncEngine(
     @Synchronized
     override fun handle(event: RingDecodedEvent) {
         if (event is RingDecodedEvent.SupportFunctions) {
+            transfer.noteCapabilityBitmap()
             val previousTypes = supportedHistoryTypes(HISTORY_TYPES).toSet()
             val previousCapabilities = historyCapabilities
             historyCapabilities = profile.baselineCapabilities +

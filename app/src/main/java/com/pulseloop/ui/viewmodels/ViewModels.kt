@@ -645,6 +645,7 @@ class ActivityViewModel(
     private val shownDayStart = MutableStateFlow(TimeUtil.startOfTodayLocal())
 
     private val db = db
+    val trendsDays: kotlinx.coroutines.flow.Flow<List<ActivityDailyEntity>> = db.activityDailyDao().recentFlow(366)
 
     fun refreshCurrentDay() {
         todayStart.value = TimeUtil.startOfTodayLocal()

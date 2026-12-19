@@ -11,7 +11,7 @@ class CoachModelPresetsTest {
 
     @Test
     fun testDeepSeekPresetUsesV41FlashSlug() {
-        assertEquals("deepseek/deepseek-v4.1-flash", OpenRouterModel.DEEPSEEK.slug)
+        assertEquals("deepseek/deepseek-v4.1-flash-1017", OpenRouterModel.DEEPSEEK.slug)
     }
 
     @Test
@@ -64,8 +64,8 @@ class CoachModelPresetsTest {
 
     @Test
     fun testOpenAIDefaultIsSol() {
-        // iOS #140. ApiKeyStore.model reads a blank store as this default.
-        assertEquals("gpt-6.1-sol", OpenAIModel.DEFAULT.slug)
+        // iOS #146. ApiKeyStore.model reads a blank store as this default.
+        assertEquals("gpt-6.2-sol", OpenAIModel.DEFAULT.slug)
     }
 
     /** Issue #77: a stored retired slug must not strand the user on a model the picker no longer offers. */

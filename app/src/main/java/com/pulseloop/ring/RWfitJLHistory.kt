@@ -81,6 +81,7 @@ object RWfitJLHistory {
      */
     fun decode(key: Byte, records: ByteArray): List<RingDecodedEvent>? = when (key) {
         RWfitProtocol.JLDataType.STEPS -> decodeSteps(records)
+        RWfitProtocol.JLDataType.TODAY_STEPS -> decodeTodaySteps(records)
         RWfitProtocol.JLDataType.HEART_RATE -> decodeHeartRate(records)
         RWfitProtocol.JLDataType.BLOOD_PRESSURE -> decodeBloodPressure(records)
         RWfitProtocol.JLDataType.SLEEP -> decodeSleep(records)
@@ -137,6 +138,18 @@ object RWfitJLHistory {
      * `raw / 10` is metres. Calories (÷10 kcal) have no field in [RingDecodedEvent.ActivityBucket]
      * and persistence leaves bucket calories untouched — dropped, as on the legacy steps path.
      */
+    fun decodeTodaySteps(records: ByteArray): List<RingDecodedEvent> {
+        if (records.size < 16) return emptyList()
+        val update = RingDecodedEvent.ActivityUpdate(
+            _timestamp = instantAt(records, 0),
+            steps = u24(records, 5),
+            distanceMeters = (u32(records, 12) / 10).toInt(),
+            calories = (u32(records, 8) / 10).toInt(),
+        )
+        val detail = if (records.size > 16) decodeSteps(records.copyOfRange(16, records.size)) else emptyList()
+        return detail + update
+    }
+
     fun decodeSteps(records: ByteArray): List<RingDecodedEvent> {
         val events = mutableListOf<RingDecodedEvent>()
         var i = 0

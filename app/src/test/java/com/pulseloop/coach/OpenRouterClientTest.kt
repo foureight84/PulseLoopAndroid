@@ -302,4 +302,40 @@ class OpenRouterClientTest {
             // expected
         }
     }
+
+    @Test
+    fun testReasoningDetailsReplayedOnContinuation() {
+        val client = OpenRouterClient("key")
+        client.buildRequestBody(request(listOf(msg("user", "hi"))))
+
+        val details = JsonArray(listOf(JsonObject(mapOf("type" to JsonPrimitive("reasoning.text"), "text" to JsonPrimitive("step")))))
+        val toolCalls = JsonArray(listOf(JsonObject(mapOf(
+            "id" to JsonPrimitive("call_1"),
+            "type" to JsonPrimitive("function"),
+            "function" to JsonObject(mapOf("name" to JsonPrimitive("get_hr"), "arguments" to JsonPrimitive("{}"))),
+        ))))
+        val resp = client.ingestResponse(JsonObject(mapOf(
+            "id" to JsonPrimitive("or-1"),
+            "choices" to JsonArray(listOf(JsonObject(mapOf(
+                "message" to JsonObject(mapOf(
+                    "role" to JsonPrimitive("assistant"),
+                    "reasoning_details" to details,
+                    "tool_calls" to toolCalls,
+                )),
+            )))),
+        )))
+
+        val contBody = client.buildRequestBody(request(
+            input = listOf(JsonObject(mapOf(
+                "type" to JsonPrimitive("function_call_output"),
+                "call_id" to JsonPrimitive("call_1"),
+                "output" to JsonPrimitive("{}"),
+            ))),
+            previousResponseId = resp.id,
+        ))
+        val assistantMsg = contBody["messages"]!!.jsonArray.first {
+            it.jsonObject["role"]?.jsonPrimitive?.content == "assistant"
+        }.jsonObject
+        assertEquals(details, assistantMsg["reasoning_details"])
+    }
 }

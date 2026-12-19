@@ -323,6 +323,7 @@ class RWfitJLHistoryTest {
     fun `every ported key answers through the shared dispatch`() {
         val keys = listOf(
             RWfitProtocol.JLDataType.STEPS,
+            RWfitProtocol.JLDataType.TODAY_STEPS,
             RWfitProtocol.JLDataType.HEART_RATE,
             RWfitProtocol.JLDataType.BLOOD_PRESSURE,
             RWfitProtocol.JLDataType.SLEEP,
@@ -337,5 +338,37 @@ class RWfitJLHistoryTest {
             // nothing, never an error — the vendor's loops simply don't run (e.g. a0 @1555).
             assertTrue("$key", RWfitJLHistory.decode(key, ByteArray(0)).orEmpty().isEmpty())
         }
+    }
+
+    @Test
+    fun `today steps 051A decodes cumulative total plus hourly buckets`() {
+        // Record 0 (daily total): ts=3600, steps=1000, kcal*10=500, dm=7000 (700m)
+        // Record 1 (hourly bucket): ts=3600, steps=100, kcal*10=50, dm=500 (50m)
+        val rec0 = byteArrayOf(0, 0, 0x0e, 0x10, 0, 0, 0x03, 0xe8.toByte(), 0, 0, 0x01, 0xf4.toByte(), 0, 0, 0x1b, 0x58)
+        val rec1 = byteArrayOf(0, 0, 0x0e, 0x10, 0, 0, 0x00, 0x64, 0, 0, 0x00, 0x32, 0, 0, 0x01, 0xf4.toByte())
+        val events = RWfitJLHistory.decode(RWfitProtocol.JLDataType.TODAY_STEPS, rec0 + rec1)!!
+        assertEquals(2, events.size)
+        val bucket = events[0] as RingDecodedEvent.ActivityBucket
+        assertEquals(100, bucket.steps)
+        assertEquals(50, bucket.distanceMeters)
+        val update = events[1] as RingDecodedEvent.ActivityUpdate
+        assertEquals(1000, update.steps)
+        assertEquals(700, update.distanceMeters)
+    }
+
+    @Test
+    fun `function menu 0263 parses supported capabilities`() {
+        val payload = ByteArray(0x60)
+        payload[0x53] = 1
+        payload[0x54] = 1 // steps
+        payload[0x55] = 1 // heart rate
+        payload[0x57] = 1 // sleep
+        payload[0x59] = 1 // spo2
+        val menu = RWfitProtocol.FunctionMenu.parse(payload)!!
+        assertTrue(WearableCapability.STEPS in menu.capabilities)
+        assertTrue(WearableCapability.HEART_RATE in menu.capabilities)
+        assertTrue(WearableCapability.SLEEP in menu.capabilities)
+        assertTrue(WearableCapability.SPO2 in menu.capabilities)
+        assertTrue(WearableCapability.TEMPERATURE !in menu.capabilities)
     }
 }

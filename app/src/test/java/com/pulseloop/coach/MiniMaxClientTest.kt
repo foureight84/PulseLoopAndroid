@@ -84,7 +84,7 @@ class MiniMaxClientTest {
             listOf(msg("user", "hi")), tools = listOf(webSearchTool, functionTool),
         ))
         // No :online suffix, and the hosted web_search spec is dropped — only the function survives.
-        assertEquals("MiniMax-M3", body["model"]!!.jsonPrimitive.content)
+        assertEquals(com.pulseloop.coach.config.MiniMaxModel.DEFAULT.slug, body["model"]!!.jsonPrimitive.content)
         val tools = body["tools"]!!.jsonArray
         assertEquals(1, tools.size)
         val tool = tools[0].jsonObject
@@ -112,7 +112,7 @@ class MiniMaxClientTest {
             "schema" to JsonObject(mapOf("type" to JsonPrimitive("object"))),
             "strict" to JsonPrimitive(true),
         ))
-        val body = MiniMaxClient("key").buildRequestBody(request(
+        val body = MiniMaxClient("key", model = "MiniMax-M3").buildRequestBody(request(
             listOf(msg("user", "hi")),
             textFormat = format,
             reasoning = JsonObject(mapOf("effort" to JsonPrimitive("low"))),
@@ -273,5 +273,44 @@ class MiniMaxClientTest {
         } catch (_: ResponsesError.EmptyOutput) {
             // expected
         }
+    }
+
+    @Test
+    fun testReasoningEffortSentForM31FlashAndReasoningContentReplayed() {
+        val client = MiniMaxClient("key", model = "MiniMax-M3.1-Flash")
+        val firstBody = client.buildRequestBody(request(
+            input = listOf(msg("user", "hi")),
+            reasoning = JsonObject(mapOf("effort" to JsonPrimitive("medium"))),
+        ))
+        assertEquals("medium", firstBody["reasoning_effort"]!!.jsonPrimitive.content)
+
+        val toolCalls = JsonArray(listOf(JsonObject(mapOf(
+            "id" to JsonPrimitive("call_1"),
+            "type" to JsonPrimitive("function"),
+            "function" to JsonObject(mapOf("name" to JsonPrimitive("get_hr"), "arguments" to JsonPrimitive("{}"))),
+        ))))
+        val resp = client.ingestResponse(JsonObject(mapOf(
+            "id" to JsonPrimitive("resp-1"),
+            "choices" to JsonArray(listOf(JsonObject(mapOf(
+                "message" to JsonObject(mapOf(
+                    "role" to JsonPrimitive("assistant"),
+                    "reasoning_content" to JsonPrimitive("thinking steps"),
+                    "tool_calls" to toolCalls,
+                )),
+            )))),
+        )))
+
+        val contBody = client.buildRequestBody(request(
+            input = listOf(JsonObject(mapOf(
+                "type" to JsonPrimitive("function_call_output"),
+                "call_id" to JsonPrimitive("call_1"),
+                "output" to JsonPrimitive("{}"),
+            ))),
+            previousResponseId = resp.id,
+        ))
+        val assistantMsg = contBody["messages"]!!.jsonArray.first {
+            it.jsonObject["role"]?.jsonPrimitive?.content == "assistant"
+        }.jsonObject
+        assertEquals("thinking steps", assistantMsg["reasoning_content"]!!.jsonPrimitive.content)
     }
 }

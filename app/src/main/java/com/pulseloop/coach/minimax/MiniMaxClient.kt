@@ -87,7 +87,8 @@ class MiniMaxClient(
             appendContinuation(previousResponseId, input)
         }
 
-        return buildChatBody(convertTools(tools))
+        val effort = ((req["reasoning"] as? JsonObject)?.get("effort") as? JsonPrimitive)?.contentOrNull
+        return buildChatBody(convertTools(tools), reasoningEffort = effort)
     }
 
     // ── Conversation setup ───────────────────────────────────────────────
@@ -204,12 +205,17 @@ class MiniMaxClient(
 
     // ── Build request body ───────────────────────────────────────────────
 
-    private fun buildChatBody(tools: List<JsonObject>): JsonObject {
+    private fun buildChatBody(tools: List<JsonObject>, reasoningEffort: String?): JsonObject {
         val body = mutableMapOf<String, JsonElement>(
             "model" to JsonPrimitive(model),
             "messages" to JsonArray(messages),
         )
         if (tools.isNotEmpty()) body["tools"] = JsonArray(tools)
+        val effort = com.pulseloop.coach.config.ReasoningEffort.fromRaw(reasoningEffort)
+        val preset = MiniMaxModel.entries.firstOrNull { it.slug == model }
+        if (effort != null && preset?.reasoningEfforts?.contains(effort) == true) {
+            body["reasoning_effort"] = JsonPrimitive(effort.rawValue)
+        }
         return JsonObject(body)
     }
 
@@ -238,10 +244,13 @@ class MiniMaxClient(
         val responseId = (root["id"] as? JsonPrimitive)?.contentOrNull
             ?.takeIf { it.isNotEmpty() } ?: UUID.randomUUID().toString()
         val outputItems = mutableListOf<ResponseOutputItem>()
-        // Persist the raw assistant message so a continuation turn can replay it.
+        // Preserve provider reasoning for subsequent tool calls without exposing it as reply text.
         val assistantMessage = mutableMapOf<String, JsonElement>(
             "role" to JsonPrimitive("assistant"),
         )
+        (message["reasoning_content"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotEmpty() }?.let { reasoning ->
+            assistantMessage["reasoning_content"] = JsonPrimitive(reasoning)
+        }
 
         val rawContent = (message["content"] as? JsonPrimitive)?.contentOrNull
         // M-series models emit reasoning inline as `<think>…</think>` blocks by
