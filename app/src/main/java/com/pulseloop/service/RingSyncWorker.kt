@@ -11,6 +11,8 @@ import com.pulseloop.ring.PulseEventBus
 import com.pulseloop.ring.RingBLEClient
 import com.pulseloop.ring.RingConnectionState
 import com.pulseloop.settings.ApiKeyStore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -122,6 +124,7 @@ class RingSyncWorker(
                     engine?.runStartup()
                 }
 
+                if (isStopped || isAppForeground()) return@withTimeout Result.success()
                 bleClient.connectLastKnown()
 
                 // Wait for connection and data to arrive
@@ -129,7 +132,7 @@ class RingSyncWorker(
                 while (!connected && waited < 20_000L) {
                     delay(1000)
                     waited += 1000
-                    if (isAppForeground()) return@withTimeout Result.success()
+                    if (isStopped || isAppForeground()) return@withTimeout Result.success()
                 }
 
                 if (!connected) {
@@ -139,7 +142,7 @@ class RingSyncWorker(
                 // Let data stream in after connect, but yield ownership promptly if the app opens.
                 repeat(15) {
                     delay(1000L)
-                    if (isAppForeground()) return@withTimeout Result.success()
+                    if (isStopped || isAppForeground()) return@withTimeout Result.success()
                 }
 
                 // Health Connect export trigger (Phase 1): the background sync has streamed its
@@ -150,19 +153,23 @@ class RingSyncWorker(
 
                 Result.success()
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.retry()
         } finally {
-            isSyncing = false
-            // This client is worker-owned. Cancel its watchdog as well as closing GATT so it
-            // cannot reconnect after doWork() has returned.
-            val releasedConnection = bleClient.destroy()
-            // A private client must not overwrite a foreground client's state during an ownership
-            // race. If the app remains backgrounded, persist the worker's actual teardown.
-            if (releasedConnection && !isAppForeground()) {
-                PulseEventBus.publishBlocking(
-                    PulseEvent.DeviceStateChanged(RingConnectionState.DISCONNECTED, null)
-                )
+            withContext(NonCancellable) {
+                isSyncing = false
+                // This client is worker-owned. Cancel its watchdog as well as closing GATT so it
+                // cannot reconnect after doWork() has returned.
+                val releasedConnection = bleClient.destroy()
+                // A private client must not overwrite a foreground client's state during an ownership
+                // race. If the app remains backgrounded, persist the worker's actual teardown.
+                if (releasedConnection && !isAppForeground()) {
+                    PulseEventBus.publishBlocking(
+                        PulseEvent.DeviceStateChanged(RingConnectionState.DISCONNECTED, null)
+                    )
+                }
             }
         }
     }

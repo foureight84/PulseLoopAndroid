@@ -250,6 +250,28 @@ class RingSyncCoordinator(
             HR_MEASURE_SECONDS + SPO2_MEASURE_SECONDS + BP_MEASURE_SECONDS + HRV_MEASURE_SECONDS + 3
         /** Max time to wait for the pre-factory-reset history sync before resetting anyway. */
         const val SYNC_BEFORE_RESET_TIMEOUT_MS = 30_000L
+        /** Floor for treating a ring-completed spot reading (`04 0e`) as delayed by process freeze (#156). */
+        const val MIN_LATE_COMPLETION_MS = 75_000L
+        /** Grace added on top of a family's own spot ceiling when detecting delayed `04 0e` delivery (#156). */
+        const val LATE_COMPLETION_GRACE_MS = 10_000L
+
+        /**
+         * True when a ring-completed spot measurement (`04 0e` success) arrived long after we
+         * started it — indicating Android paused/froze the app mid-measurement and delivered the
+         * queued result late (issue #156).
+         *
+         * The ring already logged its own copy with the real timestamp; publishing the late arrival
+         * stamped with `Instant.now()` would both duplicate the reading and trip [RingClockStall].
+         */
+        internal fun isLateRingCompletion(
+            completedByRing: Boolean,
+            elapsedMs: Long,
+            windowSeconds: Long,
+        ): Boolean {
+            if (!completedByRing) return false
+            val thresholdMs = maxOf(MIN_LATE_COMPLETION_MS, windowSeconds * 1_000L + LATE_COMPLETION_GRACE_MS)
+            return elapsedMs > thresholdMs
+        }
     }
 
     private val engine: RingSyncEngine? get() = client.syncEngine
@@ -713,6 +735,7 @@ class RingSyncCoordinator(
         gateLiveSamples(MeasurementKind.HEART_RATE, closed = true)
 
         val spotToken = spot.begin(YCBTMeasurementMode.HEART_RATE)
+        val startedAtMs = System.currentTimeMillis()
         engine?.measureHeartRateSpot()
         var result: Int? = null
         // True only when the ring itself called this run a success. That — not the family's
@@ -767,13 +790,17 @@ class RingSyncCoordinator(
             // nothing — "we couldn't read it" is not a heart rate. An aborted leg has no result,
             // so a workout that interrupted this one publishes nothing here either. It is
             // `spot = true`, which the persistence gate lets through while still closed.
+            val elapsedMs = System.currentTimeMillis() - startedAtMs
+            val lateRingCompletion = isLateRingCompletion(completedByRing, elapsedMs, hrMeasureSeconds)
             result?.let { settled ->
-                PulseEventBus.publishBlocking(
-                    PulseEvent.HeartRateSample(
-                        bpm = settled, timestamp = java.time.Instant.now(),
-                        spot = true, ringWillLogIt = completedByRing,
+                if (!lateRingCompletion) {
+                    PulseEventBus.publishBlocking(
+                        PulseEvent.HeartRateSample(
+                            bpm = settled, timestamp = java.time.Instant.now(),
+                            spot = true, ringWillLogIt = completedByRing,
+                        )
                     )
-                )
+                }
             }
         }
         return result
@@ -803,6 +830,7 @@ class RingSyncCoordinator(
         spo2Window.begin()
         gateLiveSamples(MeasurementKind.SPO2, closed = true)
         val spotToken = spot.begin(YCBTMeasurementMode.SPO2)
+        val startedAtMs = System.currentTimeMillis()
         engine?.startSpO2()
         var result: Int? = null
         var completedByRing = false   // see measureHR — the ring's verdict on THIS run owns the row
@@ -827,13 +855,17 @@ class RingSyncCoordinator(
             // The measurement's actual output, stored once — and what the card then shows, so the
             // settled value is on screen rather than whichever sample happened to arrive last.
             // `spot = true` passes the still-closed gate.
+            val elapsedMs = System.currentTimeMillis() - startedAtMs
+            val lateRingCompletion = isLateRingCompletion(completedByRing, elapsedMs, spo2MeasureSeconds)
             result?.let { settled ->
-                PulseEventBus.publishBlocking(
-                    PulseEvent.Spo2Result(
-                        value = settled, timestamp = java.time.Instant.now(),
-                        spot = true, ringWillLogIt = completedByRing,
+                if (!lateRingCompletion) {
+                    PulseEventBus.publishBlocking(
+                        PulseEvent.Spo2Result(
+                            value = settled, timestamp = java.time.Instant.now(),
+                            spot = true, ringWillLogIt = completedByRing,
+                        )
                     )
-                )
+                }
             }
         }
         return result

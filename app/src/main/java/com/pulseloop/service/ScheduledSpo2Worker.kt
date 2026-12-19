@@ -206,8 +206,8 @@ class ScheduledSpo2Worker(
             }
             if (ran) return true
         }
-        // The app is opening and owns the connection it is about to make.
-        if (isAppForeground()) return true
+        // The app is opening and owns the connection it is about to make, or this worker was stopped.
+        if (isStopped || isAppForeground()) return true
 
         val client = RingBLEClient(applicationContext, transientOwner = true)
         if (!client.hasPermissions()) { client.destroy(); return true }
@@ -224,13 +224,14 @@ class ScheduledSpo2Worker(
             var remainingTimeoutMs = CONNECT_TIMEOUT_MS
             var syncWaitMs = 60_000L
             while (!coordinator.isConnected && remainingTimeoutMs > 0) {
-                if (isAppForeground()) return true
+                if (isStopped || isAppForeground()) return true
                 if (RingSyncWorker.isSyncing && syncWaitMs > 0) {
                     delay(1000)
                     syncWaitMs -= 1000
                     continue
                 }
                 if (client.state.value.connectionState == RingConnectionState.DISCONNECTED) {
+                    if (isStopped) return true
                     client.connectLastKnown()
                 }
                 delay(1000)
@@ -247,7 +248,7 @@ class ScheduledSpo2Worker(
             delay(800)
             // Hand the ring over to the app if it opened meanwhile; once measuring, finish — the
             // reading is lost if the link drops, and the app only waits for one minute.
-            if (isAppForeground() || !coordinator.isConnected) return true
+            if (isStopped || isAppForeground() || !coordinator.isConnected) return true
             // The startup sync can take minutes; re-check the clearance so a run that drifted
             // into the ring's own reading while draining history does not fight the ring for the
             // sensor. The finally block tears GATT down cleanly and the caller retries after the
