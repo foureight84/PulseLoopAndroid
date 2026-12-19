@@ -5,6 +5,7 @@ import com.pulseloop.data.entity.SleepSessionEntity
 import com.pulseloop.data.entity.SleepStageBlockEntity
 import com.pulseloop.health.HealthConnectTypeMappings
 import com.pulseloop.ring.SleepStage
+import com.pulseloop.settings.ZenWindow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -406,5 +407,70 @@ class SleepRecordExtensionTest {
         val result = SleepScore.calculate(s, legacyBlocks)
         assertTrue(result.score in 0..100)
         assertEquals(0, result.awakePct)
+    }
+
+    @Test
+    fun `manual extension can reach Bedtime end past 2h cap while respecting 7 PM boundary`() {
+        val run = sleepRecordRuns(b).single()
+        val bedtimeEnd = end(b) + 139 * 60_000L // 06:42 -> 09:01 (Dec 2 #148 case)
+        val limits = recordEditLimits(
+            run = run,
+            previous = null,
+            next = null,
+            wakingDay = wakingDay,
+            zone = zone,
+            bedtimeEndAt = bedtimeEnd,
+        )
+        assertEquals(RecordEditLimit.BEDTIME_BOUNDARY, limits.latestEndLimit)
+        assertEquals(bedtimeEnd, limits.latestEnd)
+        assertEquals(bedtimeEnd, clampEndPick(bedtimeEnd, limits).at)
+        assertEquals(RecordEditLimit.BEDTIME_BOUNDARY, clampEndPick(bedtimeEnd + 30 * 60_000L, limits).limit)
+
+        // Bedtime shorter than 2h still keeps the 2h OUTWARD_CAP.
+        val shortBedtimeLimits = recordEditLimits(
+            run = run,
+            previous = null,
+            next = null,
+            wakingDay = wakingDay,
+            zone = zone,
+            bedtimeEndAt = end(b) + 45 * 60_000L,
+        )
+        assertEquals(RecordEditLimit.OUTWARD_CAP, shortBedtimeLimits.latestEndLimit)
+
+        // 7 PM waking-day boundary still caps Bedtime ending past 7 PM.
+        val pastSevenPmLimits = recordEditLimits(
+            run = run,
+            previous = null,
+            next = null,
+            wakingDay = wakingDay,
+            zone = zone,
+            bedtimeEndAt = at(20, 0),
+        )
+        assertEquals(RecordEditLimit.NIGHT_BOUNDARY, pastSevenPmLimits.latestEndLimit)
+        assertEquals(at(18, 59, 23), pastSevenPmLimits.latestEnd)
+
+        // Multi-record night: earlier run stays capped by NEXT_RECORD even when Bedtime is passed.
+        val runs = sleepRecordRuns(a + b)
+        val firstLimits = recordEditLimits(
+            run = runs[0],
+            previous = null,
+            next = runs[1],
+            wakingDay = wakingDay,
+            zone = zone,
+            bedtimeEndAt = bedtimeEnd,
+        )
+        assertEquals(RecordEditLimit.NEXT_RECORD, firstLimits.latestEndLimit)
+    }
+
+    @Test
+    fun `bedtimeEndForRecord ignores open or non-covering Bedtime windows`() {
+        val windows = listOf(
+            ZenWindow(start = at(0, 0), end = null),
+            ZenWindow(start = at(1, 0), end = at(6, 0)),
+            ZenWindow(start = at(1, 0), end = at(9, 1)),
+        )
+        assertEquals(at(9, 1), bedtimeEndForRecord(at(6, 42), at(0, 0), windows, zone))
+        assertNull(bedtimeEndForRecord(at(6, 42), at(0, 0), listOf(ZenWindow(start = at(0, 0), end = null)), zone))
+        assertNull(bedtimeEndForRecord(at(9, 30), at(0, 0), windows, zone))
     }
 }

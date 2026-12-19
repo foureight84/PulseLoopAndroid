@@ -531,4 +531,27 @@ class YCBTHealthRecordsTest {
         }
         return out.toByteArray()
     }
+
+    @Test
+    fun `sport decodes start and end timestamps from 14-byte record`() {
+        fun u32le(v: Int) = byteArrayOf(
+            (v and 0xFF).toByte(),
+            ((v shr 8) and 0xFF).toByte(),
+            ((v shr 16) and 0xFF).toByte(),
+            ((v shr 24) and 0xFF).toByte(),
+        )
+        fun u16le(v: Int) = byteArrayOf((v and 0xFF).toByte(), ((v shr 8) and 0xFF).toByte())
+
+        val startSec = 836_694_000
+        val endSec = startSec + 1800
+        val valid = u32le(startSec) + u32le(endSec) + u16le(31) + u16le(24) + u16le(2)
+        val degenerate = u32le(startSec) + u32le(startSec) + u16le(12) + u16le(9) + u16le(1)
+
+        val events = YCBTHealthRecords.sport(valid + degenerate).filterIsInstance<RingDecodedEvent.ActivityBucket>()
+        assertEquals(2, events.size)
+        assertEquals(YCBTBytes.date(startSec), events[0]._timestamp)
+        assertEquals(YCBTBytes.date(endSec), events[0].endTimestamp)
+        assertEquals(31, events[0].steps)
+        assertNull(events[1].endTimestamp)
+    }
 }

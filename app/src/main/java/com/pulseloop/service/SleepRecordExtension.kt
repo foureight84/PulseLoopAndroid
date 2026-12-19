@@ -2,6 +2,8 @@ package com.pulseloop.service
 
 import com.pulseloop.data.entity.SleepStageBlockEntity
 import com.pulseloop.ring.SleepStage
+import com.pulseloop.settings.QuietHoursPrefs
+import com.pulseloop.settings.ZenWindow
 import com.pulseloop.util.TimeUtil
 import java.time.Instant
 import java.time.ZoneId
@@ -103,6 +105,8 @@ enum class RecordEditLimit {
     /** [MAX_OUTWARD_EXTENSION_MINUTES] past the ring's own bounds, before the night's first record
      *  or after its last. */
     OUTWARD_CAP,
+    /** Bedtime / DND ended here — manual extension of the night's last record can reach up to it. */
+    BEDTIME_BOUNDARY,
     /** The waking day's 7 PM turnover: further would move the record into another night. */
     NIGHT_BOUNDARY,
     /** The record must keep at least one minute the ring measured. */
@@ -127,12 +131,33 @@ data class RecordEditLimits(
     val measuredEnd: Long,
 )
 
+/**
+ * Return the latest closed Bedtime/DND window end covering [measuredEndAt] for a session starting
+ * at [sessionStartAt], or null when Bedtime tracking is off, still open, or does not cover it.
+ */
+fun bedtimeEndForRecord(
+    measuredEndAt: Long,
+    sessionStartAt: Long,
+    bedtimeWindows: List<ZenWindow>?,
+    zone: ZoneId = ZoneId.systemDefault(),
+): Long? {
+    if (bedtimeWindows.isNullOrEmpty()) return null
+    return QuietHoursPrefs.nightWindows(bedtimeWindows, sessionStartAt, zone)
+        .filter { w ->
+            val end = w.end
+            end != null && w.start <= measuredEndAt && end > measuredEndAt
+        }
+        .maxByOrNull { it.end!! }
+        ?.end
+}
+
 fun recordEditLimits(
     run: SleepRecordRun,
     previous: SleepRecordRun?,
     next: SleepRecordRun?,
     wakingDay: Long,
     zone: ZoneId = ZoneId.systemDefault(),
+    bedtimeEndAt: Long? = null,
 ): RecordEditLimits {
     val origin = run.recordStartAt
     val measuredStart = run.measuredStartAt
@@ -145,9 +170,14 @@ fun recordEditLimits(
         else gridCeil(measuredStart - cap, origin) to RecordEditLimit.OUTWARD_CAP,
         gridCeil(nightStart, origin) to RecordEditLimit.NIGHT_BOUNDARY,
     )
+    val outwardEnd = measuredEnd + cap
     val endCandidates = listOf(
-        if (next != null) gridFloor(next.startAt, origin) to RecordEditLimit.NEXT_RECORD
-        else gridFloor(measuredEnd + cap, origin) to RecordEditLimit.OUTWARD_CAP,
+        when {
+            next != null -> gridFloor(next.startAt, origin) to RecordEditLimit.NEXT_RECORD
+            bedtimeEndAt != null && bedtimeEndAt > outwardEnd ->
+                gridFloor(bedtimeEndAt, origin) to RecordEditLimit.BEDTIME_BOUNDARY
+            else -> gridFloor(outwardEnd, origin) to RecordEditLimit.OUTWARD_CAP
+        },
         gridFloor(nightEnd, origin) to RecordEditLimit.NIGHT_BOUNDARY,
     )
     // A limit never cuts into the record as it already stands (overlapping legacy rows).
