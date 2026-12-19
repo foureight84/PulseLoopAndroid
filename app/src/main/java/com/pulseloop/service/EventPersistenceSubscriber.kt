@@ -439,7 +439,12 @@ class EventPersistenceSubscriber(
                 // sum of distinct buckets, so re-syncs are idempotent (no drift). Routing these
                 // through upsertActivityDaily's max() ratchet collapsed a history day's total to
                 // its single largest bucket. Calories omitted (unverified ring field).
-                applyActivityBucket(event.timestamp.toEpochMilli(), event.steps, event.distanceMeters)
+                applyActivityBucket(
+                    event.timestamp.toEpochMilli(),
+                    event.steps,
+                    event.distanceMeters,
+                    event.endTimestamp?.toEpochMilli(),
+                )
             }
             is PulseEvent.PhoneStepsUpdate -> {
                 upsertActivityDailyFromPhone(event.timestamp.toEpochMilli(), event.steps)
@@ -643,11 +648,11 @@ class EventPersistenceSubscriber(
      * **sum of distinct buckets** for that day. Mirrors `ActivityService.applyActivityBucket` on
      * iOS (the GadgetBridge model). Calories intentionally untouched (unverified ring field).
      */
-    private suspend fun applyActivityBucket(ts: Long, steps: Int, distanceM: Double) {
-        db.withTransaction { applyActivityBucketAtomic(ts, steps, distanceM) }
+    private suspend fun applyActivityBucket(ts: Long, steps: Int, distanceM: Double, endEpoch: Long? = null) {
+        db.withTransaction { applyActivityBucketAtomic(ts, steps, distanceM, endEpoch) }
     }
 
-    private suspend fun applyActivityBucketAtomic(ts: Long, steps: Int, distanceM: Double) {
+    private suspend fun applyActivityBucketAtomic(ts: Long, steps: Int, distanceM: Double, endEpoch: Long? = null) {
         val dayStart = com.pulseloop.util.TimeUtil.startOfDayLocal(ts)
         // A bucket the user deleted (issue #70). Buckets upsert by start time so the day's total is
         // the sum of distinct buckets rather than an accumulation — which is also what would write
@@ -662,6 +667,7 @@ class EventPersistenceSubscriber(
             date = dayStart,
             steps = steps,
             distanceMeters = distanceM,
+            endEpoch = endEpoch,
         ))
 
         val buckets = db.activityBucketDao().byDay(dayStart)

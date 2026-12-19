@@ -87,6 +87,7 @@ data class PulseArchive(
     val startEpoch: Long, val date: Long, val steps: Int = 0,
     val distanceMeters: Double = 0.0, val source: String = "ring_history",
     val updatedAt: Long,
+    val endEpoch: Long? = null,
 )
 
 @Serializable data class BatterySampleDTO(

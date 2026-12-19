@@ -755,6 +755,9 @@ fun VitalDetailScreen(
                                 )
                             }
                         } else {
+                            val showChartSeconds = remember(state.readings, state.timestamps) {
+                                hasSubMinuteReadings(state.readings.map { it.timestamp } + state.timestamps)
+                            }
                             TrendChart(
                                 points = state.points,
                                 labels = state.labels,
@@ -769,7 +772,7 @@ fun VitalDetailScreen(
                                 // line up with the plotted line (iOS #43 §2/§3).
                                 thresholds = displayThresholds(state.thresholds, metric, units, gUnit),
                                 timestamps = state.timestamps,
-                                tooltipTimeFormatter = { ts -> tooltipTime(ts, state.period) },
+                                tooltipTimeFormatter = { ts -> tooltipTime(ts, state.period, showChartSeconds) },
                                 // The whole calendar period, gaps included (issue #102).
                                 timeDomain = state.windowStart to state.windowEnd,
                             )
@@ -948,6 +951,7 @@ private fun ReadingsCard(
     // than rendered whole. A Month of 5-minute all-day history is thousands of readings; a page of
     // PAGE_SIZE is what someone scanning for a bad measurement actually reads.
     var visibleCount by remember(readings.size) { mutableStateOf(READINGS_PAGE_SIZE) }
+    val showSeconds = remember(readings) { hasSubMinuteReadings(readings.map { it.timestamp }) }
     val cardShape = RoundedCornerShape(20.dp)
 
     fun readingText(r: VitalDetailViewModel.Reading): String {
@@ -1000,7 +1004,7 @@ private fun ReadingsCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        tooltipTime(reading.timestamp, period),
+                        readingTime(reading.timestamp, period, showSeconds),
                         fontSize = 13.sp,
                         color = PulseColors.textSecondary,
                         modifier = Modifier.weight(1f),
@@ -1063,7 +1067,7 @@ private fun ReadingsCard(
                 Text(
                     buildString {
                         val valueText = readingText(reading) + if (unitLabel.isNotEmpty()) " $unitLabel" else ""
-                        append(stringResource(R.string.detail_delete_reading_body, valueText, tooltipTime(reading.timestamp, period)))
+                        append(stringResource(R.string.detail_delete_reading_body, valueText, readingTime(reading.timestamp, period, showSeconds)))
                         // Say so plainly rather than letting a user wonder why the reading
                         // didn't come back after a re-sync — that is deliberate.
                         if (reading.fromHistory) {
@@ -1259,12 +1263,42 @@ private fun dateLabel(anchor: Long, period: Period): String {
 }
 
 /** Precise time label for the chart scrub tooltip, formatted per aggregation period. */
-private fun tooltipTime(ts: Long, period: Period): String {
+private fun tooltipTime(ts: Long, period: Period, showSeconds: Boolean = false): String {
     val z = java.time.Instant.ofEpochMilli(ts).atZone(java.time.ZoneId.systemDefault())
     return when (period) {
-        Period.DAY -> z.format(com.pulseloop.util.LocaleFormats.time())
+        Period.DAY -> z.format(
+            if (showSeconds) com.pulseloop.util.LocaleFormats.timeWithSeconds()
+            else com.pulseloop.util.LocaleFormats.time()
+        )
         Period.WEEK -> z.format(com.pulseloop.util.LocaleFormats.formatter("EEEd", "EEE d"))
         Period.MONTH -> z.format(com.pulseloop.util.LocaleFormats.formatter("MMMd", "MMM d"))
+    }
+}
+
+/** True when any reading carries non-zero seconds or two readings land in the same minute (#151). */
+internal fun hasSubMinuteReadings(timestamps: List<Long>): Boolean {
+    if (timestamps.any { (it / 1000L) % 60L != 0L }) return true
+    val seenMinutes = HashSet<Long>(timestamps.size)
+    for (ts in timestamps) {
+        if (!seenMinutes.add(ts / 60_000L)) return true
+    }
+    return false
+}
+
+/** Timestamp label for [ReadingsCard] rows and delete confirmation (#151). */
+internal fun readingTime(
+    ts: Long,
+    period: Period,
+    showSeconds: Boolean,
+    zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+): String {
+    val z = java.time.Instant.ofEpochMilli(ts).atZone(zone)
+    val timeFmt = if (showSeconds) com.pulseloop.util.LocaleFormats.timeWithSeconds()
+    else com.pulseloop.util.LocaleFormats.time()
+    return when (period) {
+        Period.DAY -> z.format(timeFmt)
+        Period.WEEK -> "${z.format(com.pulseloop.util.LocaleFormats.formatter("EEEd", "EEE d"))}, ${z.format(timeFmt)}"
+        Period.MONTH -> "${z.format(com.pulseloop.util.LocaleFormats.formatter("MMMd", "MMM d"))}, ${z.format(timeFmt)}"
     }
 }
 

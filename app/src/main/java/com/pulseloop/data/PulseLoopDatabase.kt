@@ -44,7 +44,7 @@ import com.pulseloop.data.entity.*
         CachedFoodProductEntity::class,
         MeasurementDeletionEntity::class,
     ],
-    version = 29,
+    version = 30,
     exportSchema = false,
 )
 abstract class PulseLoopDatabase : RoomDatabase() {
@@ -574,6 +574,12 @@ abstract class PulseLoopDatabase : RoomDatabase() {
             )
         }
 
+        private val MIGRATION_29_30 = object : Migration(29, 30) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `activity_buckets` ADD COLUMN `endEpoch` INTEGER")
+            }
+        }
+
         private fun adoptStableMeasurementIdentity(
             db: SupportSQLiteDatabase,
             kind: String,
@@ -633,6 +639,7 @@ abstract class PulseLoopDatabase : RoomDatabase() {
                         MIGRATION_26_27,
                         MIGRATION_27_28,
                         MIGRATION_28_29,
+                        MIGRATION_29_30,
                     )
                     // Downgrades only (sideloading an older APK). A blanket destructive
                     // fallback would silently wipe every measurement, sleep session, and

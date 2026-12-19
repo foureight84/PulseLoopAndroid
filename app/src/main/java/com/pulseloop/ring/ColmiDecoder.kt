@@ -268,7 +268,10 @@ object ColmiDecoder {
         val steps = ColmiBytes.u16(v[9], v[10])
         val distance = ColmiBytes.u16(v[11], v[12]).toInt()
         return listOf(RingDecodedEvent.ActivityBucket(
-            _timestamp = ts, steps = steps, distanceMeters = distance
+            _timestamp = ts,
+            steps = steps,
+            distanceMeters = distance,
+            endTimestamp = ts.plusSeconds(15 * 60L),
         ))
     }
 

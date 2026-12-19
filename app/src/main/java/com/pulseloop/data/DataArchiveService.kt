@@ -28,7 +28,7 @@ object DataArchiveService {
         ignoreUnknownKeys = true
     }
 
-    private val dateFmt = SimpleDateFormat("yyyy-MM-dd-HHmm", Locale.US)
+    private val exportNameFormatter = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd-HHmm", Locale.US)
 
     private fun insertRaw(db: PulseLoopDatabase, table: String, cv: ContentValues): Long =
         db.openHelper.writableDatabase.insert(table, SQLiteDatabase.CONFLICT_NONE, cv)
@@ -90,6 +90,7 @@ object DataArchiveService {
                     startEpoch = c.long("startEpoch"), date = c.long("date"),
                     steps = c.int_("steps"), distanceMeters = c.dbl("distanceMeters"),
                     source = c.str("source"), updatedAt = c.long("updatedAt"),
+                    endEpoch = c.longOrNull("endEpoch"),
                 )
             },
             batterySamples = collect("battery_samples") { c ->
@@ -323,13 +324,31 @@ object DataArchiveService {
         )
     }
 
+    fun suggestedExportFilename(): String =
+        "pulseloop-export-${java.time.LocalDateTime.now().format(exportNameFormatter)}.json"
+
     suspend fun exportToFile(context: Context, db: PulseLoopDatabase): Uri? = withContext(Dispatchers.Default) {
         val archive = exportArchive(db)
         val jsonStr = json.encodeToString(PulseArchive.serializer(), archive)
-        val name = "pulseloop-export-${dateFmt.format(Date())}.json"
+        val name = suggestedExportFilename()
         val file = java.io.File(context.cacheDir, name)
         file.writeText(jsonStr)
         androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+    }
+
+    suspend fun exportToUri(context: Context, db: PulseLoopDatabase, uri: Uri) {
+        val jsonStr = withContext(Dispatchers.Default) {
+            val archive = exportArchive(db)
+            json.encodeToString(PulseArchive.serializer(), archive)
+        }
+        withContext(Dispatchers.IO) {
+            val stream = try {
+                context.contentResolver.openOutputStream(uri, "wt")
+            } catch (_: UnsupportedOperationException) {
+                context.contentResolver.openOutputStream(uri)
+            } ?: throw java.io.IOException("Cannot open destination for writing")
+            stream.bufferedWriter().use { it.write(jsonStr) }
+        }
     }
 
     suspend fun importFile(context: Context, uri: Uri, db: PulseLoopDatabase): PulseArchive = withContext(Dispatchers.Default) {
@@ -407,6 +426,7 @@ object DataArchiveService {
                 db.activityBucketDao().upsert(ActivityBucketEntity(
                     startEpoch = b.startEpoch, date = b.date, steps = b.steps,
                     distanceMeters = b.distanceMeters, source = b.source, updatedAt = b.updatedAt,
+                    endEpoch = b.endEpoch,
                 ))
             }
             for (bs in archive.batterySamples) {

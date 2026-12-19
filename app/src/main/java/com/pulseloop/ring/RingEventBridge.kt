@@ -25,7 +25,7 @@ object RingEventBridge {
 
         is RingDecodedEvent.ActivityBucket -> {
             if (decoded.steps !in 0..maxBucketSteps || decoded.distanceMeters !in 0..maxBucketDistance) emptyList()
-            else listOf(PulseEvent.ActivityBucket(decoded._timestamp, decoded.steps, decoded.distanceMeters.toDouble()))
+            else listOf(PulseEvent.ActivityBucket(decoded._timestamp, decoded.steps, decoded.distanceMeters.toDouble(), decoded.endTimestamp))
         }
 
         is RingDecodedEvent.HeartRateSample -> {
