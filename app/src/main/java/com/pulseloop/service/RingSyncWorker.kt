@@ -92,6 +92,9 @@ class RingSyncWorker(
         // runs startup sync anyway so history is still pulled without fighting over GATT (issue #103).
         if (ScheduledSpo2Worker.isMeasuring) return Result.success()
 
+        // Don't open a new GATT link while Doze is active or immediately after an OS stop (#157).
+        if (BackgroundBleGuard.shouldDefer(applicationContext)) return Result.success()
+
         val keyStore = ApiKeyStore(applicationContext)
         val db = PulseLoopDatabase.getInstance(applicationContext)
 
@@ -166,6 +169,9 @@ class RingSyncWorker(
         } finally {
             withContext(NonCancellable) {
                 isSyncing = false
+                if (isStopped) {
+                    BackgroundBleGuard.recordOsStop()
+                }
                 // This client is worker-owned. Cancel its watchdog as well as closing GATT so it
                 // cannot reconnect after doWork() has returned.
                 val releasedConnection = bleClient.destroy()
