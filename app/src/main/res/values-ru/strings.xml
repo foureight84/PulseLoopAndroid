@@ -242,7 +242,7 @@
     <string name="sleep_trimming">Обрезка сна</string>
     <string name="sleep_trimming_desc">Неподвижная рука выглядит как сон, поэтому вечер на диване может завысить продолжительность ночи. Обрезанные минуты не импортируются — если позже изменить эти настройки, они не вернутся.</string>
     <string name="sleep_track_bedtime">Учитывать режим сна / «Не беспокоить»</string>
-    <string name="sleep_track_bedtime_desc">Учитывать только сон в режиме сна Android или «Не беспокоить».</string>
+    <string name="sleep_track_bedtime_desc">Обрезать записи сна, пересекающиеся с режимом сна Android или «Не беспокоить». Отдельные записи вне них сохраняются.</string>
     <string name="sleep_track_bedtime_schedule">Для ночей без этого режима используется расписание.</string>
     <string name="sleep_track_bedtime_whole">Ночи без этого режима сохраняются целиком.</string>
     <string name="sleep_quiet_hours">Часы сна</string>

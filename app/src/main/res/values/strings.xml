@@ -246,7 +246,7 @@
     <string name="sleep_trimming">Sleep trimming</string>
     <string name="sleep_trimming_desc">A still wrist reads as sleep, so an evening on the sofa can run the night high. Trimmed minutes are never imported — changing these later won\'t bring them back.</string>
     <string name="sleep_track_bedtime">Track Bedtime / DND mode</string>
-    <string name="sleep_track_bedtime_desc">Keep only sleep inside Android\'s Bedtime or Do Not Disturb.</string>
+    <string name="sleep_track_bedtime_desc">Trim sleep records that overlap Android\'s Bedtime or Do Not Disturb. Separate records entirely outside are kept.</string>
     <string name="sleep_track_bedtime_schedule">Nights without it use the schedule.</string>
     <string name="sleep_track_bedtime_whole">Nights without it are kept whole.</string>
     <string name="sleep_quiet_hours">Sleep quiet hours</string>
