@@ -71,9 +71,9 @@ class JringHistorySyncTest {
     }
 
     @Test
-    fun `each day is one activity request then that day's heart rate`() = runBlocking {
+    fun `each day chains activity, heart rate, oxygen, then advanced sensor`() = runBlocking {
         val writer = FakeWriter()
-        val sync = makeSync(writer, settleMs = 60)
+        val sync = makeSync(writer, settleMs = 60, stallMs = 120)
 
         sync.start(listOf(0, 1))
 
@@ -85,16 +85,27 @@ class JringHistorySyncTest {
         sync.noteFrame(hrFinishedFrame())
         delay(50)
         assertEquals(
-            "the next day only starts after the previous day's HR finished",
-            listOf(0x10 to 0, 0x16 to 0, 0x10 to 1),
+            "offline SpO2 follows HR, before the next day",
+            listOf(0x10 to 0, 0x16 to 0, 0x40 to 0),
+            writer.requests,
+        )
+
+        // Silent offline legs (a ring without those logs) stall through to the next day.
+        delay(400)
+        assertEquals(
+            listOf(0x10 to 0, 0x16 to 0, 0x40 to 0, 0x55 to 0, 0x10 to 1),
             writer.requests,
         )
 
         sync.noteFrame(activityFrame())
         delay(150)
         sync.noteFrame(hrFinishedFrame())
-        delay(50)
-        assertEquals(listOf(0x10 to 0, 0x16 to 0, 0x10 to 1, 0x16 to 1), writer.requests)
+        delay(400)
+        assertEquals(
+            listOf(0x10 to 0, 0x16 to 0, 0x40 to 0, 0x55 to 0,
+                   0x10 to 1, 0x16 to 1, 0x40 to 1, 0x55 to 1),
+            writer.requests,
+        )
         assertFalse("the queue drained", sync.isRunning)
     }
 
@@ -114,7 +125,7 @@ class JringHistorySyncTest {
         sync.noteFrame(hrFrame())          // data: re-arms the 1 s settle
         sync.noteFrame(hrFinishedFrame())  // marker: must not wait for it
         delay(50)
-        assertEquals(listOf(0x10 to 0, 0x16 to 0, 0x10 to 1), writer.requests)
+        assertEquals(listOf(0x10 to 0, 0x16 to 0, 0x40 to 0), writer.requests)
         sync.cancel()
     }
 
@@ -126,8 +137,8 @@ class JringHistorySyncTest {
         val sync = makeSync(writer, settleMs = 5_000, stallMs = 40)
 
         sync.start(listOf(0))
-        delay(200)
-        assertEquals(listOf(0x10 to 0, 0x16 to 0), writer.requests)
+        delay(300)
+        assertEquals(listOf(0x10 to 0, 0x16 to 0, 0x40 to 0, 0x55 to 0), writer.requests)
         assertFalse("a day nothing answers cannot hang the queue", sync.isRunning)
     }
 

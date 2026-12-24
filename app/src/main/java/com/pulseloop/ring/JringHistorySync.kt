@@ -34,7 +34,10 @@ import kotlinx.coroutines.launch
  * settle/stall timers are only its fallback.
  *
  * Per day: `0x10/offset` → the day's activity+sleep stream → settles → `0x16/offset` → the day's
- * HR stream → `0xFF` (or settles) → next day. A day that answers nothing at all still gets its HR
+ * HR stream → `0xFF` (or settles) → `0x40/offset` offline SpO2 → settles → `0x55/offset`
+ * advanced-sensor (BP/stress/sugar/HRV) → settles → next day. The offline legs are the ring's
+ * own background vitals log — the vendor app downloads them on first sync, which is how it
+ * shows a full day of BP without a single spot measurement. A day that answers nothing at all still gets its HR
  * request, because `16 00` was previously sent unconditionally and today's HR must not become
  * collateral of a silent `0x10`.
  *
@@ -54,7 +57,7 @@ class JringHistorySync(
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
     /** The two legs of one day, in the order the vendor asks for them. */
-    private enum class Leg { ACTIVITY, HEART_RATE }
+    private enum class Leg { ACTIVITY, HEART_RATE, OXYGEN, ADV_SENSOR }
 
     private var queue = mutableListOf<Int>()
     private var currentDay: Int? = null
@@ -111,9 +114,11 @@ class JringHistorySync(
                 if (leg != Leg.HEART_RATE) return
                 // The one genuine end-of-stream signal in this protocol — take it rather than
                 // waiting out the settle window.
-                if (data.size >= 2 && (data[1].toInt() and 0xFF) == HR_SYNC_FINISHED) advance()
+                if (data.size >= 2 && (data[1].toInt() and 0xFF) == HR_SYNC_FINISHED) legSettled()
                 else restartSettle()
             }
+            OPCODE_OXYGEN -> if (leg == Leg.OXYGEN) restartSettle()
+            OPCODE_ADV_SENSOR -> if (leg == Leg.ADV_SENSOR) restartSettle()
         }
     }
 
@@ -143,11 +148,32 @@ class JringHistorySync(
         armStall()
     }
 
+    /**
+     * End the HR leg and ask for the same day's offline SpO2, then advanced-sensor history —
+     * the vendor's chain order after HR (temperature aside): oxygen (type 13), then
+     * `getAdvSensorOfflineData`. Rings without those logs stay silent and the stall timer
+     * moves on; neither leg has an end marker the pager can trust (the vendor infers
+     * end-of-day from a 23:45 record, which a partial day never sends), so both settle
+     * on quiet like activity/sleep.
+     */
+    private fun beginOfflineLeg(next: Leg) {
+        val day = currentDay ?: return
+        cancelTimers()
+        leg = next
+        writer?.enqueue(
+            if (next == Leg.OXYGEN) encoder.makeOxygenHistoryQueryCommand(dayOffset = day)
+            else encoder.makeAdvSensorHistoryQueryCommand(dayOffset = day)
+        )
+        armStall()
+    }
+
     /** A leg's stream went quiet: hand over to the next leg, or the next day. */
     private fun legSettled() {
         when (leg) {
             Leg.ACTIVITY -> beginHeartRateLeg()
-            Leg.HEART_RATE -> advance()
+            Leg.HEART_RATE -> beginOfflineLeg(Leg.OXYGEN)
+            Leg.OXYGEN -> beginOfflineLeg(Leg.ADV_SENSOR)
+            Leg.ADV_SENSOR -> advance()
         }
     }
 
@@ -193,6 +219,8 @@ class JringHistorySync(
         private const val OPCODE_ACTIVITY = 0x10
         private const val OPCODE_SLEEP = 0x11
         private const val OPCODE_HEART_RATE = 0x16
+        private const val OPCODE_OXYGEN = 0x40
+        private const val OPCODE_ADV_SENSOR = 0x55
         /** `0x16` subtype `0xFF` — "sync finished" (`RingDecoder.decodeHeartRateHistory`). */
         private const val HR_SYNC_FINISHED = 0xFF
     }
