@@ -166,8 +166,8 @@ fun SettingsScreen(
 
         // GENERAL — Physiology sits under User Profile (iOS SettingsView General group), feeding the
         // optional inputs that tune the vitals reference ranges. Measurement Frequency sits under
-        // Physiology — only rings that expose a configurable measurement interval (Colmi) declare
-        // MEASUREMENT_INTERVAL, so the generic 56ff jring never shows this row (iOS #74: dropped the
+        // Physiology — only rings that expose a configurable measurement interval declare
+        // MEASUREMENT_INTERVAL (Colmi, jring, …; iOS #74: dropped the
         // old ring-only "Device" section for this since the row had no other members).
         SettingsSection(
             title = stringResource(R.string.settings_general),
