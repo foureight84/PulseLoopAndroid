@@ -1638,47 +1638,48 @@ fun MeasurementSettingsScreen(coordinator: RingSyncCoordinator?, onBack: () -> U
                                 steps = spo2IntervalSteps,
                             )
                         }
-                        // Issue #103: this ring's own SpO₂ is computed from heart rate, so the app
-                        // can run the ring's real spot measurement on the schedule instead.
-                        if (supportsScheduledSpo2) {
-                            VitalToggle(stringResource(R.string.measurement_app_spo2), cfgAppSpo2) {
-                                cfgAppSpo2 = it
+                    }
+                    // App-scheduled spot measurement: on YCBT the ring's own SpO₂ is computed
+                    // from heart rate (issue #103); on jring the other vitals are spot-only.
+                    // Either way the app runs the real measurement on its own schedule.
+                    if (supportsScheduledSpo2) {
+                        VitalToggle(stringResource(if (isJring) R.string.measurement_app_combined else R.string.measurement_app_spo2), cfgAppSpo2) {
+                            cfgAppSpo2 = it
+                            cfgSavedMsg = null
+                        }
+                        if (cfgAppSpo2) {
+                            Text(
+                                stringResource(if (isJring) R.string.measurement_app_combined_desc else R.string.measurement_app_spo2_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            // Independent of the ring's SpO₂ interval: the app starts these runs
+                            // itself, so the ring's limits don't apply (issue #103). Each run is
+                            // ~50 s of red LED, which is what 2–3 h spacing is for.
+                            Text(
+                                if (cfgAppSpo2Interval == 60) stringResource(R.string.measurement_every_hour) else pluralStringResource(R.plurals.measurement_every_hours, cfgAppSpo2Interval / 60, cfgAppSpo2Interval / 60),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Slider(
+                                enabled = cfgLoaded,
+                                value = cfgAppSpo2Interval.toFloat(),
+                                onValueChange = {
+                                    cfgAppSpo2Interval = ScheduledSpo2Prefs.sanitizeIntervalMinutes(kotlin.math.round(it / 60f).toInt() * 60)
+                                    cfgSavedMsg = null
+                                },
+                                valueRange = 60f..180f,
+                                steps = 1,
+                            )
+                            if (!isJring) VitalToggle(stringResource(R.string.measurement_hide_estimated), cfgHideEstimatedSpo2) {
+                                cfgHideEstimatedSpo2 = it
                                 cfgSavedMsg = null
                             }
-                            if (cfgAppSpo2) {
-                                Text(
-                                    stringResource(R.string.measurement_app_spo2_desc),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                // Independent of the ring's SpO₂ interval: the app starts these runs
-                                // itself, so the ring's limits don't apply (issue #103). Each run is
-                                // ~50 s of red LED, which is what 2–3 h spacing is for.
-                                Text(
-                                    if (cfgAppSpo2Interval == 60) stringResource(R.string.measurement_every_hour) else pluralStringResource(R.plurals.measurement_every_hours, cfgAppSpo2Interval / 60, cfgAppSpo2Interval / 60),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Slider(
-                                    enabled = cfgLoaded,
-                                    value = cfgAppSpo2Interval.toFloat(),
-                                    onValueChange = {
-                                        cfgAppSpo2Interval = ScheduledSpo2Prefs.sanitizeIntervalMinutes(kotlin.math.round(it / 60f).toInt() * 60)
-                                        cfgSavedMsg = null
-                                    },
-                                    valueRange = 60f..180f,
-                                    steps = 1,
-                                )
-                                VitalToggle(stringResource(R.string.measurement_hide_estimated), cfgHideEstimatedSpo2) {
-                                    cfgHideEstimatedSpo2 = it
-                                    cfgSavedMsg = null
-                                }
-                                Text(
-                                    stringResource(R.string.measurement_hide_estimated_desc),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
+                            if (!isJring) Text(
+                                stringResource(R.string.measurement_hide_estimated_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                     if (supportsStressSetting) {

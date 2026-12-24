@@ -65,11 +65,18 @@ class ScheduledSpo2Prefs internal constructor(private val prefs: android.content
          * rides the same [com.pulseloop.ring.YCBTDriver] but is its own `RingDeviceType`, so the
          * original `== YCBT` check hid both #103 controls from those rings (issue #103,
          * Albabit's `colmi-smarthealth` unit, 2026-10-23).
+         *
+         * Jring is the other shape: its background log is heart-rate only, so SpO₂/BP/stress/
+         * fatigue/blood sugar/HRV exist solely as the 0x24 combined spot packet. A scheduled
+         * run there is the combined measurement, which has a fixed window
+         * ([com.pulseloop.service.RingSyncCoordinator.measureCombined]) rather than a ring
+         * verdict — still a known end, so the same worker can drive it.
          */
         fun isSupported(device: DeviceEntity?): Boolean =
             device != null && device.deviceType in setOf(
                 RingDeviceType.YCBT,
                 RingDeviceType.COLMI_SMART_HEALTH,
+                RingDeviceType.JRING,
             ) && WearableCapability.MANUAL_SPO2 in device.capabilities
     }
 }
