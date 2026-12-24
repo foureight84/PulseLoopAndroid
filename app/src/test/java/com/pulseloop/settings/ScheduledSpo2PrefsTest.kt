@@ -103,6 +103,17 @@ class ScheduledSpo2PrefsTest {
         assertTrue(ScheduledSpo2Prefs.isSupported(device))
     }
 
+    /** Jring logs heart rate only in the background; the other vitals are spot-only, so the
+     *  scheduled run is the combined measurement. */
+    @Test
+    fun `JRING with MANUAL_SPO2 is supported`() {
+        val device = DeviceEntity(
+            deviceTypeRaw = RingDeviceType.JRING.name,
+            capabilitiesRaw = WearableCapability.MANUAL_SPO2.key,
+        )
+        assertTrue(ScheduledSpo2Prefs.isSupported(device))
+    }
+
     @Test
     fun `the MANUAL_SPO2 capability is still required`() {
         val device = DeviceEntity(

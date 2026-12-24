@@ -233,6 +233,8 @@
     <string name="measurement_spo2">Blood oxygen (SpO₂)</string>
     <string name="measurement_spo2_same_as_hr">Same as heart rate, at most every 60 min</string>
     <string name="measurement_app_spo2">Measure SpO₂ from the app</string>
+    <string name="measurement_app_combined">Measure all vitals from the app</string>
+    <string name="measurement_app_combined_desc">This ring only logs heart rate in the background — SpO₂, blood pressure, stress, fatigue, blood sugar and HRV are spot-only. When on, PulseLoop starts a combined measurement on the schedule below, about a minute each, which uses more battery. The phone needs to be in Bluetooth range, and Android may delay or skip runs while it is asleep.</string>
     <string name="measurement_app_spo2_desc">This ring\'s all-day SpO₂ is estimated from heart rate. When on, PulseLoop starts a real spot measurement on the schedule below, between the ring\'s own readings, about a minute each, which uses more battery. Android may delay or skip runs while the phone is asleep.</string>
     <string name="measurement_every_hour">Every hour</string>
     <plurals name="measurement_every_hours">

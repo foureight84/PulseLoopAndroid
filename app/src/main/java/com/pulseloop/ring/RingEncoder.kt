@@ -72,6 +72,33 @@ object RingEncoder {
         cmd[1] = dayOffset.coerceIn(0, 27).toByte()
         return cmd
     }
+    /**
+     * Request one day of "advanced sensor" offline history (0x55): the ring's own background
+     * BP/stress/blood-sugar/HRV log, answered as 0x55 packets of 3 records at 15-min spacing
+     * (`RingDecoder.decodeAdvSensorHistory`). Vendor `getAdvSensorOfflineData(day)` writes
+     * opcode 85 and the day offset into byte[1], gated on capability bit 83
+     * (FUNCTION_HAS_PRESSURE) in the vendor app; rings without the log simply stay silent,
+     * which the history pager's stall timer absorbs.
+     */
+    fun makeAdvSensorHistoryQueryCommand(dayOffset: Int = 0): ByteArray {
+        val cmd = ByteArray(20)
+        cmd[0] = 0x55
+        cmd[1] = dayOffset.coerceIn(0, 27).toByte()
+        return cmd
+    }
+
+    /**
+     * Request one day of offline SpO2 history (0x40): 15 one-minute samples per packet
+     * (`RingDecoder.decodeOxygenHistory`). Vendor `getDataByDay(13, day)` / opcode 64,
+     * gated on capability bit 81 (FUNCTION_HAS_OXYGEN_OFFLINE); silent on rings without it.
+     */
+    fun makeOxygenHistoryQueryCommand(dayOffset: Int = 0): ByteArray {
+        val cmd = ByteArray(20)
+        cmd[0] = 0x40
+        cmd[1] = dayOffset.coerceIn(0, 27).toByte()
+        return cmd
+    }
+
     fun makeHeartRateStartCommand(): ByteArray = hexToBytes("14b4000000000000000000000000000000000000")
     fun makeHeartRateStopCommand(): ByteArray = hexToBytes("1500000000000000000000000000000000000000")
     /**
