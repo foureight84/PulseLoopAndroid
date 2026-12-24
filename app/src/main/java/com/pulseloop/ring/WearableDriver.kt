@@ -75,7 +75,7 @@ interface WearableDriver {
  * Ported from [MeasurementSettings] in WearableDriver.swift (iOS #19).
  * User-chosen all-day measurement configuration, passed as a plain value from the app layer into
  * a sync engine (the engine never reads Room itself). Devices that support MEASUREMENT_INTERVAL
- * (Colmi) translate this into the relevant ring commands; others ignore it.
+ * translate this into the relevant ring commands; others ignore it.
  */
 data class MeasurementSettings(
     val hrEnabled: Boolean,
@@ -92,6 +92,14 @@ data class MeasurementSettings(
         /** The firmware default (matches the previous hard-coded Colmi startup behaviour). */
         val ALL_ON_DEFAULT = MeasurementSettings(
             hrEnabled = true, hrIntervalMinutes = 5,
+            spo2Enabled = true, stressEnabled = true, hrvEnabled = true, temperatureEnabled = true,
+        )
+
+        /** The jring's vendor-app default (30-minute cadence). Used until the user's stored
+         *  settings are pushed in, so a freshly paired ring still arms its background logging
+         *  at a sane rate. */
+        val JRING_DEFAULT = MeasurementSettings(
+            hrEnabled = true, hrIntervalMinutes = 30,
             spo2Enabled = true, stressEnabled = true, hrvEnabled = true, temperatureEnabled = true,
         )
     }
