@@ -249,8 +249,8 @@ class JringHistorySyncTest {
         sync.noteFrame(ByteArray(19).also { it[0] = 0x11 })   // one byte short of a packet
         delay(700)
         assertEquals(
-            "the fragment is not a frame: the leg stalls out on schedule",
-            listOf(0x10 to 0, 0x16 to 0),
+            "the fragment is not a frame: every leg stalls out on schedule",
+            listOf(0x10 to 0, 0x16 to 0, 0x40 to 0, 0x55 to 0),
             writer.requests,
         )
         sync.cancel()
