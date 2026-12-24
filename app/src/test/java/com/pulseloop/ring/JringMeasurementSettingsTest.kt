@@ -7,7 +7,8 @@ import org.junit.Test
 /**
  * Jring measurement-frequency parity with iOS: the 0x19 background-monitoring command's
  * byte [6] is the all-day HR cadence, driven by the user's MeasurementSettings instead of
- * the previously hard-coded 30 minutes. Pure — a recording writer captures the commands.
+ * the previously hard-coded 30 minutes. Pure — a recording writer captures the commands,
+ * so no hardware is needed to verify the cadence byte.
  */
 class JringMeasurementSettingsTest {
 
