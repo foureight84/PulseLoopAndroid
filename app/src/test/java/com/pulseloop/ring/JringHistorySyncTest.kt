@@ -73,13 +73,13 @@ class JringHistorySyncTest {
     @Test
     fun `each day chains activity, heart rate, oxygen, then advanced sensor`() = runBlocking {
         val writer = FakeWriter()
-        val sync = makeSync(writer, settleMs = 60, stallMs = 120)
+        val sync = makeSync(writer, settleMs = 30, stallMs = 60)
 
         sync.start(listOf(0, 1))
 
         sync.noteFrame(activityFrame())
         sync.noteFrame(sleepFrame())
-        delay(150)
+        delay(100)
         assertEquals(listOf(0x10 to 0, 0x16 to 0), writer.requests)
 
         sync.noteFrame(hrFinishedFrame())
@@ -91,16 +91,16 @@ class JringHistorySyncTest {
         )
 
         // Silent offline legs (a ring without those logs) stall through to the next day.
-        delay(900)
+        delay(250)
         assertEquals(
             listOf(0x10 to 0, 0x16 to 0, 0x40 to 0, 0x55 to 0, 0x10 to 1),
             writer.requests,
         )
 
         sync.noteFrame(activityFrame())
-        delay(150)
+        delay(100)
         sync.noteFrame(hrFinishedFrame())
-        delay(900)
+        delay(250)
         assertEquals(
             listOf(0x10 to 0, 0x16 to 0, 0x40 to 0, 0x55 to 0,
                    0x10 to 1, 0x16 to 1, 0x40 to 1, 0x55 to 1),
@@ -247,7 +247,7 @@ class JringHistorySyncTest {
 
         sync.start(listOf(0))
         sync.noteFrame(ByteArray(19).also { it[0] = 0x11 })   // one byte short of a packet
-        delay(300)
+        delay(700)
         assertEquals(
             "the fragment is not a frame: the leg stalls out on schedule",
             listOf(0x10 to 0, 0x16 to 0),
