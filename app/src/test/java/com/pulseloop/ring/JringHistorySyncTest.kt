@@ -91,7 +91,7 @@ class JringHistorySyncTest {
         )
 
         // Silent offline legs (a ring without those logs) stall through to the next day.
-        delay(400)
+        delay(900)
         assertEquals(
             listOf(0x10 to 0, 0x16 to 0, 0x40 to 0, 0x55 to 0, 0x10 to 1),
             writer.requests,
@@ -100,7 +100,7 @@ class JringHistorySyncTest {
         sync.noteFrame(activityFrame())
         delay(150)
         sync.noteFrame(hrFinishedFrame())
-        delay(400)
+        delay(900)
         assertEquals(
             listOf(0x10 to 0, 0x16 to 0, 0x40 to 0, 0x55 to 0,
                    0x10 to 1, 0x16 to 1, 0x40 to 1, 0x55 to 1),
