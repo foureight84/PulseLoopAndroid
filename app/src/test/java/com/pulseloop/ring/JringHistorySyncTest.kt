@@ -75,37 +75,34 @@ class JringHistorySyncTest {
         val writer = FakeWriter()
         val sync = makeSync(writer, settleMs = 30, stallMs = 60)
 
-        sync.start(listOf(0, 1))
+        // Poll for the expected request list instead of sleeping a fixed span: silent legs
+        // stall through on timers, so a fixed delay either undershoots on a loaded CI box
+        // or overshoots into the next leg.
+        suspend fun awaitRequests(expected: List<Pair<Int, Int>>) {
+            repeat(200) {
+                if (writer.requests == expected) return
+                delay(10)
+            }
+            assertEquals(expected, writer.requests)
+        }
 
+        sync.start(listOf(0, 1))
         sync.noteFrame(activityFrame())
         sync.noteFrame(sleepFrame())
-        delay(100)
-        assertEquals(listOf(0x10 to 0, 0x16 to 0), writer.requests)
+        awaitRequests(listOf(0x10 to 0, 0x16 to 0))
 
         sync.noteFrame(hrFinishedFrame())
-        delay(50)
-        assertEquals(
-            "offline SpO2 follows HR, before the next day",
-            listOf(0x10 to 0, 0x16 to 0, 0x40 to 0),
-            writer.requests,
-        )
+        awaitRequests(listOf(0x10 to 0, 0x16 to 0, 0x40 to 0))
 
         // Silent offline legs (a ring without those logs) stall through to the next day.
-        delay(250)
-        assertEquals(
-            listOf(0x10 to 0, 0x16 to 0, 0x40 to 0, 0x55 to 0, 0x10 to 1),
-            writer.requests,
-        )
+        awaitRequests(listOf(0x10 to 0, 0x16 to 0, 0x40 to 0, 0x55 to 0, 0x10 to 1))
 
         sync.noteFrame(activityFrame())
-        delay(100)
+        awaitRequests(listOf(0x10 to 0, 0x16 to 0, 0x40 to 0, 0x55 to 0, 0x10 to 1, 0x16 to 1))
         sync.noteFrame(hrFinishedFrame())
-        delay(250)
-        assertEquals(
-            listOf(0x10 to 0, 0x16 to 0, 0x40 to 0, 0x55 to 0,
-                   0x10 to 1, 0x16 to 1, 0x40 to 1, 0x55 to 1),
-            writer.requests,
-        )
+        awaitRequests(listOf(0x10 to 0, 0x16 to 0, 0x40 to 0, 0x55 to 0,
+                             0x10 to 1, 0x16 to 1, 0x40 to 1, 0x55 to 1))
+        repeat(200) { if (!sync.isRunning) return@runBlocking; delay(10) }
         assertFalse("the queue drained", sync.isRunning)
     }
 
