@@ -1493,7 +1493,7 @@ fun GoalsSettingsScreen(coordinator: RingSyncCoordinator?, onBack: () -> Unit) {
 
 /**
  * Measurement Frequency detail screen: the old inline "Measurement" card (iOS #19 content).
- * The hub only shows the row for rings declaring MEASUREMENT_INTERVAL (Colmi).
+ * The hub only shows the row for rings declaring MEASUREMENT_INTERVAL (Colmi, jring, …).
  */
 @Composable
 fun MeasurementSettingsScreen(coordinator: RingSyncCoordinator?, onBack: () -> Unit) {
@@ -1506,6 +1506,10 @@ fun MeasurementSettingsScreen(coordinator: RingSyncCoordinator?, onBack: () -> U
     // [com.pulseloop.ring.YCBTDriver], so its ring can carry the same settings (issue #103,
     // Albabit's `colmi-smarthealth` unit was capped at 5–60 until 2026-10-23).
     val isYcbtProtocol = device?.deviceType in setOf(RingDeviceType.YCBT, RingDeviceType.COLMI_SMART_HEALTH)
+    // Jring: only the HR cadence maps to a command (0x19 byte [6]). SpO2/stress/HRV ride the
+    // combined packet and background log with no per-metric opcode, so toggles for them would
+    // save and report success over a setting nothing on the wire can express (issue #66 logic).
+    val isJring = device?.deviceType == RingDeviceType.JRING
     val minimumInterval = if (isYcbtProtocol) 30 else 5
     // 120 min is the only interval beyond the vendor app's own menu (which stops at 60) that is
     // tested on hardware: the ring ACKed `01 0c 01 78` and read at 10:00 and 12:00 (issue #103,
@@ -1526,7 +1530,7 @@ fun MeasurementSettingsScreen(coordinator: RingSyncCoordinator?, onBack: () -> U
     // only), so a toggle here would be a no-op the ring never sees — the capability bit alone
     // is not enough to offer it.
     val supportsStressSetting = WearableCapability.STRESS in capabilities &&
-        !isYcbtProtocol
+        !isYcbtProtocol && device?.deviceType != RingDeviceType.JRING
 
     var cfgHrEnabled by remember { mutableStateOf(true) }
     var cfgHrInterval by remember { mutableStateOf(5) }
@@ -1549,7 +1553,7 @@ fun MeasurementSettingsScreen(coordinator: RingSyncCoordinator?, onBack: () -> U
         cfgLoaded = false
         val config = db.deviceMeasurementConfigDao().byDevice(id)
         cfgHrEnabled = config?.hrEnabled ?: true
-        cfgHrInterval = (config?.hrIntervalMinutes ?: minimumInterval).coerceIn(minimumInterval, maximumHrInterval)
+        cfgHrInterval = (config?.hrIntervalMinutes ?: if (isJring) 30 else minimumInterval).coerceIn(minimumInterval, maximumHrInterval)
         cfgSpo2 = (config?.spo2Enabled ?: true) && WearableCapability.SPO2 in capabilities
         cfgSpo2Interval = (config?.spo2IntervalMinutes ?: 0).let {
             if (it <= 0) 0 else it.coerceIn(minimumInterval, 60)
@@ -1606,7 +1610,7 @@ fun MeasurementSettingsScreen(coordinator: RingSyncCoordinator?, onBack: () -> U
                         )
                     }
                     HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                    if (WearableCapability.SPO2 in capabilities) {
+                    if (!isJring && WearableCapability.SPO2 in capabilities) {
                         VitalToggle(stringResource(R.string.measurement_spo2), cfgSpo2) { cfgSpo2 = it }
                         // The monitor command takes the same shape for every vital
                         // (`01 <key> {enable, interval}`), so blood oxygen always had an interval —
@@ -1634,53 +1638,54 @@ fun MeasurementSettingsScreen(coordinator: RingSyncCoordinator?, onBack: () -> U
                                 steps = spo2IntervalSteps,
                             )
                         }
-                        // Issue #103: this ring's own SpO₂ is computed from heart rate, so the app
-                        // can run the ring's real spot measurement on the schedule instead.
-                        if (supportsScheduledSpo2) {
-                            VitalToggle(stringResource(R.string.measurement_app_spo2), cfgAppSpo2) {
-                                cfgAppSpo2 = it
+                    }
+                    // App-scheduled spot measurement: on YCBT the ring's own SpO₂ is computed
+                    // from heart rate (issue #103); on jring the other vitals are spot-only.
+                    // Either way the app runs the real measurement on its own schedule.
+                    if (supportsScheduledSpo2) {
+                        VitalToggle(stringResource(if (isJring) R.string.measurement_app_combined else R.string.measurement_app_spo2), cfgAppSpo2) {
+                            cfgAppSpo2 = it
+                            cfgSavedMsg = null
+                        }
+                        if (cfgAppSpo2) {
+                            Text(
+                                stringResource(if (isJring) R.string.measurement_app_combined_desc else R.string.measurement_app_spo2_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            // Independent of the ring's SpO₂ interval: the app starts these runs
+                            // itself, so the ring's limits don't apply (issue #103). Each run is
+                            // ~50 s of red LED, which is what 2–3 h spacing is for.
+                            Text(
+                                if (cfgAppSpo2Interval == 60) stringResource(R.string.measurement_every_hour) else pluralStringResource(R.plurals.measurement_every_hours, cfgAppSpo2Interval / 60, cfgAppSpo2Interval / 60),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Slider(
+                                enabled = cfgLoaded,
+                                value = cfgAppSpo2Interval.toFloat(),
+                                onValueChange = {
+                                    cfgAppSpo2Interval = ScheduledSpo2Prefs.sanitizeIntervalMinutes(kotlin.math.round(it / 60f).toInt() * 60)
+                                    cfgSavedMsg = null
+                                },
+                                valueRange = 60f..180f,
+                                steps = 1,
+                            )
+                            if (!isJring) VitalToggle(stringResource(R.string.measurement_hide_estimated), cfgHideEstimatedSpo2) {
+                                cfgHideEstimatedSpo2 = it
                                 cfgSavedMsg = null
                             }
-                            if (cfgAppSpo2) {
-                                Text(
-                                    stringResource(R.string.measurement_app_spo2_desc),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                // Independent of the ring's SpO₂ interval: the app starts these runs
-                                // itself, so the ring's limits don't apply (issue #103). Each run is
-                                // ~50 s of red LED, which is what 2–3 h spacing is for.
-                                Text(
-                                    if (cfgAppSpo2Interval == 60) stringResource(R.string.measurement_every_hour) else pluralStringResource(R.plurals.measurement_every_hours, cfgAppSpo2Interval / 60, cfgAppSpo2Interval / 60),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Slider(
-                                    enabled = cfgLoaded,
-                                    value = cfgAppSpo2Interval.toFloat(),
-                                    onValueChange = {
-                                        cfgAppSpo2Interval = ScheduledSpo2Prefs.sanitizeIntervalMinutes(kotlin.math.round(it / 60f).toInt() * 60)
-                                        cfgSavedMsg = null
-                                    },
-                                    valueRange = 60f..180f,
-                                    steps = 1,
-                                )
-                                VitalToggle(stringResource(R.string.measurement_hide_estimated), cfgHideEstimatedSpo2) {
-                                    cfgHideEstimatedSpo2 = it
-                                    cfgSavedMsg = null
-                                }
-                                Text(
-                                    stringResource(R.string.measurement_hide_estimated_desc),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
+                            if (!isJring) Text(
+                                stringResource(R.string.measurement_hide_estimated_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                     if (supportsStressSetting) {
                         VitalToggle(stringResource(R.string.metric_stress), cfgStress) { cfgStress = it }
                     }
-                    if (WearableCapability.HRV in capabilities) {
+                    if (!isJring && WearableCapability.HRV in capabilities) {
                         VitalToggle(stringResource(R.string.abbr_hrv), cfgHrv) { cfgHrv = it }
                     }
                     if (WearableCapability.TEMPERATURE in capabilities) {

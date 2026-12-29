@@ -195,9 +195,9 @@ class ColmiMeasurementSettingsTest {
     }
 
     @Test
-    fun `colmi declares the measurement interval capability, jring does not`() {
+    fun `colmi and jring declare the measurement interval capability`() {
         assertTrue(ColmiCoordinator.capabilities.contains(WearableCapability.MEASUREMENT_INTERVAL))
-        assertTrue(!JringCoordinator.capabilities.contains(WearableCapability.MEASUREMENT_INTERVAL))
+        assertTrue(JringCoordinator.capabilities.contains(WearableCapability.MEASUREMENT_INTERVAL))
     }
 
     // MARK: Capability-gated bonding (QRing supportBlePair)

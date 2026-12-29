@@ -56,6 +56,8 @@ class RingDecoder(private val clock: JringClock? = null) {
             0x27 -> listOf(RingDecodedEvent.HeartRateComplete(_timestamp = now))
             0x28 -> listOf(RingDecodedEvent.Spo2Complete(_timestamp = now))
             0x3F -> listOf(decodeSpo2Result(bytes, now))
+            0x40 -> decodeOxygenHistory(bytes)  // 15x 1-min SpO2 samples
+            0x55 -> decodeAdvSensorHistory(bytes)  // 3x BP/stress/sugar/HRV records, 15-min spacing
             0x4B -> listOf(decodeBindNotify(bytes))  // ring-side bind/unbind handshake
             0xF6 -> listOf(decodeFirmwareVersion(bytes))
             else -> listOf(RingDecodedEvent.Unknown(commandId = packet.commandId, raw = bytes))
@@ -280,6 +282,68 @@ class RingDecoder(private val clock: JringClock? = null) {
             RingDecodedEvent.Spo2Result(value = spo2, _timestamp = now)
         } else {
             RingDecodedEvent.Spo2Progress(percent = null, _timestamp = now)
+        }
+    }
+
+    // ── 0x55: Advanced-sensor offline history ─────────────────────────────
+
+    /**
+     * The ring's background BP/stress/blood-sugar/HRV log. Vendor SDK parser (JRing 2.1.4,
+     * `BluetoothLeService` "55" branch): bytes[1-4] = little-endian epoch of the first
+     * record, then 3 records of 5 bytes at offsets 5/10/15 —
+     * systolic, diastolic, stress, bloodSugar (mmol/L x 10), HRV — each 900 s after the
+     * previous. A day therefore arrives as 32 packets (96 quarter-hours); the vendor treats
+     * a record landing at 23:45 as end-of-day. Zero fields are unmeasured slots and are
+     * skipped per-field, matching the vendor's insert guards.
+     */
+    private fun decodeAdvSensorHistory(bytes: ByteArray): List<RingDecodedEvent> {
+        if (bytes.size < 20) return listOf(unknown(0x55, bytes))
+        val base = ringDate(u32le(bytes, 1).toLong())
+        return buildList {
+            for (rec in 0 until 3) {
+                val o = 5 + rec * 5
+                val ts = base.plusSeconds(rec * 900L)
+                val systolic = bytes[o].toInt() and 0xFF
+                val diastolic = bytes[o + 1].toInt() and 0xFF
+                val stress = bytes[o + 2].toInt() and 0xFF
+                val sugarRaw = bytes[o + 3].toInt() and 0xFF
+                val hrv = bytes[o + 4].toInt() and 0xFF
+                if (systolic > 0) add(RingDecodedEvent.HistoryMeasurement(
+                    kind_field = MeasurementKind.BLOOD_PRESSURE_SYSTOLIC,
+                    value = systolic.toDouble(), _timestamp = ts))
+                if (diastolic > 0) add(RingDecodedEvent.HistoryMeasurement(
+                    kind_field = MeasurementKind.BLOOD_PRESSURE_DIASTOLIC,
+                    value = diastolic.toDouble(), _timestamp = ts))
+                if (stress > 0) add(RingDecodedEvent.HistoryMeasurement(
+                    kind_field = MeasurementKind.STRESS,
+                    value = stress.toDouble(), _timestamp = ts))
+                if (sugarRaw > 0) add(RingDecodedEvent.HistoryMeasurement(
+                    kind_field = MeasurementKind.BLOOD_SUGAR,
+                    value = (sugarRaw / 10.0) * 18.016, _timestamp = ts))
+                if (hrv > 0) add(RingDecodedEvent.HistoryMeasurement(
+                    kind_field = MeasurementKind.HRV,
+                    value = hrv.toDouble(), _timestamp = ts))
+            }
+        }
+    }
+
+    // ── 0x40: Offline SpO2 history ────────────────────────────────────────
+
+    /**
+     * Vendor SDK parser ("40" branch): bytes[1-4] = little-endian epoch, bytes[5-19] are
+     * 15 SpO2 samples one minute apart. Zero = unmeasured minute.
+     */
+    private fun decodeOxygenHistory(bytes: ByteArray): List<RingDecodedEvent> {
+        if (bytes.size < 20) return listOf(unknown(0x40, bytes))
+        val base = ringDate(u32le(bytes, 1).toLong())
+        return buildList {
+            for (i in 0 until 15) {
+                val spo2 = bytes[5 + i].toInt() and 0xFF
+                if (spo2 in 80..100) add(RingDecodedEvent.HistoryMeasurement(
+                    kind_field = MeasurementKind.SPO2,
+                    value = spo2.toDouble(),
+                    _timestamp = base.plusSeconds(i * 60L)))
+            }
         }
     }
 

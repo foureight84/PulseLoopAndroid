@@ -45,6 +45,8 @@ object JringCoordinator : WearableCoordinator {
         WearableCapability.MANUAL_SPO2,
         WearableCapability.REALTIME_HEART_RATE,
         WearableCapability.FIND_DEVICE,
+        // All-day HR cadence is byte [6] of the 0x19 background-monitoring command (iOS parity).
+        WearableCapability.MEASUREMENT_INTERVAL,
         // NOTE: No TEMPERATURE — the Jring (SR08-class PPG ring) has no skin-temperature
         // sensor. In the official app temperature is gated by the 0x20 capability bit
         // FUNCTION_TEMPERATURE (zArr[10]), which these rings do not set; it exists in the
@@ -128,6 +130,10 @@ class JringSyncEngine(
      *  its extra per-day queries once the bit ordering is confirmed against real hardware. */
     private var bandCapabilities: JringBandCapabilities? = null
 
+    /** All-day measurement config; drives the 0x19 cadence. Defaults match the vendor's own
+     *  values (enabled, 30-minute cadence) so a ring we've never configured still logs. */
+    private var measurementSettings = MeasurementSettings.JRING_DEFAULT
+
     override fun runStartup() {
         writer?.enqueue(encoder.makeStatusCommand())
         enqueueTimeSync()
@@ -136,7 +142,7 @@ class JringSyncEngine(
         // 0x19 arms the ring's continuous background sensor logging. The vendor app sends this on
         // every connect; without it the ring records almost nothing, which is why users previously
         // had to initialise with the vendor app first.
-        writer?.enqueue(encoder.makeAutomaticHeartRateCommand(enabled = true, cadenceMinutes = 30))
+        enqueueMeasurementCommands(measurementSettings)
         writer?.enqueue(encoder.makeBandFunctionCommand())
         // History is paged rather than enqueued: [JringHistorySync] sends one day's 0x10, holds
         // the rest until that day's stream goes quiet, and asks for each day's 0x16 HR itself.
@@ -216,7 +222,30 @@ class JringSyncEngine(
 
     override fun stopHeartRate() {
         writer?.enqueue(encoder.makeHeartRateStopCommand())
-        writer?.enqueue(encoder.makeAutomaticHeartRateCommand(enabled = true, cadenceMinutes = 30))
+        // Restore the user's background HR cadence after a live stream.
+        enqueueMeasurementCommands(measurementSettings)
+    }
+
+    /** Store without sending — [runStartup] sends it as part of the connect sequence.
+     *  A null config (nothing persisted yet) keeps the vendor-default cadence. */
+    override fun setMeasurementSettings(settings: MeasurementSettings?) {
+        if (settings != null) measurementSettings = settings
+    }
+
+    /** Store *and* push immediately — the live "Save" path while connected. */
+    override fun applyMeasurementSettings(settings: MeasurementSettings) {
+        measurementSettings = settings
+        enqueueMeasurementCommands(settings)
+    }
+
+    /** Translate the device-agnostic settings into jring commands. Only the HR cadence maps to a
+     *  command: SpO2/stress/HRV ride the 0x24 combined packet and the 0x19 background log, and
+     *  this ring has no per-metric opcode to switch them off individually. */
+    private fun enqueueMeasurementCommands(settings: MeasurementSettings) {
+        writer?.enqueue(encoder.makeAutomaticHeartRateCommand(
+            enabled = settings.hrEnabled,
+            cadenceMinutes = settings.hrIntervalMinutes,
+        ))
     }
 
     /** Spot HR using live HR streaming (0x14), same as workout HR. */
