@@ -10,8 +10,6 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
@@ -49,10 +47,6 @@ import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
 import dev.chrisbanes.haze.materials.HazeMaterials
 import dev.chrisbanes.haze.rememberHazeState
-
-/** Grace period after the app is backgrounded before the live ring link is dropped for battery.
- *  Long enough that a quick app-switch (glance at a notification) doesn't thrash the connection. */
-private const val BACKGROUND_DISCONNECT_GRACE_MS = 45_000L
 
 /**
  * Root composable — ported from PulseLoopApp.swift + RootViews.swift.
@@ -259,35 +253,28 @@ fun PulseLoopApp() {
         // while a workout is in progress, since that needs the live stream. The grace period is
         // cancelled if the app returns to the foreground first, so quick app-switches don't thrash.
         val lifecycleOwner = LocalLifecycleOwner.current
-        val bgDisconnectScope = rememberCoroutineScope()
         DisposableEffect(lifecycleOwner) {
             var isFirstStart = isFirstComposition
-            var bgDisconnectJob: Job? = null
             val observer = LifecycleEventObserver { _, event ->
                 when (event) {
                     Lifecycle.Event.ON_START -> {
-                        bgDisconnectJob?.cancel(); bgDisconnectJob = null
+                        services.backgroundDisconnect.onForeground()
                         todayVM.refreshCurrentDay()
                         activityVM.refreshCurrentDay()
                         sleepVM.refreshReferenceNight()
                         if (isFirstStart) isFirstStart = false else bleClient.reconnectIfNeeded()
                     }
                     Lifecycle.Event.ON_STOP -> {
-                        if (liveWorkout.state.value.activeSession != null) return@LifecycleEventObserver
-                        bgDisconnectJob?.cancel()
-                        // Default dispatcher so the timer fires while backgrounded (a UI-frame
-                        // clock would stall until the next foreground frame).
-                        bgDisconnectJob = bgDisconnectScope.launch(Dispatchers.Default) {
-                            delay(BACKGROUND_DISCONNECT_GRACE_MS)
-                            if (liveWorkout.state.value.activeSession == null) bleClient.disconnect()
-                        }
+                        // Owned by AppServices so Activity destruction (swipe from Recents, task
+                        // trim, or config change) inside the 45s grace period cannot cancel it;
+                        // only the next ON_START cancels the pending disconnect.
+                        services.backgroundDisconnect.onBackground()
                     }
                     else -> {}
                 }
             }
             lifecycleOwner.lifecycle.addObserver(observer)
             onDispose {
-                bgDisconnectJob?.cancel()
                 lifecycleOwner.lifecycle.removeObserver(observer)
             }
         }

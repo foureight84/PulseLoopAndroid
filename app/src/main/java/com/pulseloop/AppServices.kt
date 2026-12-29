@@ -15,7 +15,10 @@ import com.pulseloop.service.RingSyncCoordinator
 import com.pulseloop.settings.ApiKeyStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * The app's long-lived services, one set per process (issue #113).
@@ -68,6 +71,17 @@ class AppServices private constructor(context: Context) {
     /** Where the one-shot startup runs: process-long, so a disposed composition can't cancel it. */
     val startupScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
+    /** Process-long scope for the background disconnect timer — Default dispatcher so it fires
+     *  while backgrounded (a UI-frame clock would stall until the next foreground frame) and
+     *  independent of Activity/composition lifetime so swipe-away cannot cancel it. */
+    private val backgroundDisconnectScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    val backgroundDisconnect = BackgroundDisconnectController(
+        scope = backgroundDisconnectScope,
+        isWorkoutActive = { liveWorkout.state.value.activeSession != null },
+        disconnect = { bleClient.disconnect() },
+    )
+
     /**
      * True for the first caller in this process only. The app's one-shot startup (wiring the ring
      * callbacks, starting the subscribers, the stale-state reset, the auto-reconnect) belongs to
@@ -87,6 +101,71 @@ class AppServices private constructor(context: Context) {
         /** The services if the UI already built them, without building them: a background worker
          *  must not create the app's ring client, whose watchdog would start reconnecting. */
         fun peek(): AppServices? = instance
+    }
+}
+
+/** Grace period after the app is backgrounded before the live ring link is dropped for battery.
+ *  Long enough that a quick app-switch (glance at a notification) doesn't thrash the connection. */
+internal const val BACKGROUND_DISCONNECT_GRACE_MS = 45_000L
+
+/**
+ * Owns the transient background disconnect grace timer next to the process-scoped [RingBLEClient]
+ * so destroying the Activity (swipe from Recents, task trim, or config change) cannot cancel it.
+ * Only the next foreground transition (`ON_START`) — or an active workout — cancels it.
+ */
+class BackgroundDisconnectController(
+    private val scope: CoroutineScope,
+    private val graceMs: Long = BACKGROUND_DISCONNECT_GRACE_MS,
+    private val isWorkoutActive: () -> Boolean,
+    private val disconnect: () -> Unit,
+) {
+    private val lock = Any()
+    private var job: Job? = null
+    private var generation: Long = 0L
+
+    fun onForeground() {
+        val toCancel = synchronized(lock) {
+            generation++
+            job.also { job = null }
+        }
+        toCancel?.cancel()
+    }
+
+    fun onBackground() {
+        if (isWorkoutActive()) {
+            onForeground()
+            return
+        }
+        val previous: Job?
+        val token: Long
+        synchronized(lock) {
+            previous = job
+            token = ++generation
+            job = null
+        }
+        previous?.cancel()
+        val launched = scope.launch {
+            delay(graceMs)
+            val shouldDisconnect = synchronized(lock) {
+                if (generation != token) false
+                else {
+                    job = null
+                    true
+                }
+            }
+            if (shouldDisconnect && !isWorkoutActive()) {
+                disconnect()
+            }
+        }
+        val cancelImmediately = synchronized(lock) {
+            if (generation == token && launched.isActive) {
+                job = launched
+                false
+            } else {
+                generation != token
+            }
+        }
+        if (cancelImmediately) launched.cancel()
     }
 }
 
