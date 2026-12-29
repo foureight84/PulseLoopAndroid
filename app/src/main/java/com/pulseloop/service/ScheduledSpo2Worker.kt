@@ -157,6 +157,10 @@ class ScheduledSpo2Worker(
         val db = PulseLoopDatabase.getInstance(applicationContext)
         var skippedForRingReading = false
         try {
+            if (BackgroundBleGuard.shouldDefer(applicationContext)) {
+                Log.i(TAG, "Deferred: device in Doze or cooling down after OS stop (#157)")
+                return Result.success()
+            }
             val ringInterval = intervalMinutes(db) ?: return Result.success()
             if (!ScheduledSpo2Prefs.isSupported(db.deviceDao().currentReal())) return Result.success()
             if (!ScheduledSpo2Slots.isClear(ZonedDateTime.now(), ringInterval)) {
@@ -171,6 +175,9 @@ class ScheduledSpo2Worker(
             Log.w(TAG, "Scheduled SpO2 failed", e)
         } finally {
             isMeasuring = false
+            if (isStopped) {
+                BackgroundBleGuard.recordOsStop()
+            }
             // Append: the next run waits for this one, and REPLACE from inside a running worker
             // would cancel it. Always succeed, since a failed run fails its appended successor.
             // Do not enqueue a successor if stopped/cancelled: WorkManager will retry a stopped
